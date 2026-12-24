@@ -39,7 +39,7 @@ from plotnine import (
 )
 
 from ._checks import _check_conf_level
-from ._groups import _whole_numbers
+from ._groups import _whole_numbers, _with_levels
 from .compose import arrange_plots
 from .palette import depictr_brand
 from .tables import _levels
@@ -312,7 +312,7 @@ def estimation_plot(data, y, group, reference=None, conf_level=0.95,
     # The raw data's groups as a categorical in the columns' order, as R makes
     # a factor of them. A numeric group would otherwise be drawn at its value
     # on a continuous axis, far from its column.
-    raw = d.assign(**{group: pd.Categorical(d[group], categories=groups)})
+    raw = d.assign(**{group: _with_levels(d[group], groups)})
     top = (
         ggplot(summ_df, aes(x="group", y="mean"))
         # height=0 leaves each raw point at its value.

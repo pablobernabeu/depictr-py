@@ -45,6 +45,16 @@ def _whole_numbers(values):
                 and (np.abs(v) < 2.0**53).all())
 
 
+def _with_levels(values, levels, ordered: bool = False):
+    """The values of a column as a categorical of the levels drawn.
+
+    A declared level that no row holds is left out. pandas 3 warns when a
+    categorical is rebuilt with fewer levels, and a later release will refuse to,
+    so the values are read as plain objects.
+    """
+    return pd.Categorical(values.astype(object), categories=levels, ordered=ordered)
+
+
 def _prepare_group(data, group):
     """Prepare the grouping column of a grouped plot.
 

@@ -32,7 +32,7 @@ from plotnine import (
 )
 
 from ._checks import _is_constant, _select_columns
-from ._groups import _free_name, _prepare_group
+from ._groups import _free_name, _prepare_group, _with_levels
 from .palette import ACCENT, BRAND
 from .theme import scale_colour_depictr, scale_fill_depictr, theme_depictr
 
@@ -184,7 +184,7 @@ def pca_plot(data, cols=None, group=None, title=None):
         kept = data[num.columns].notna().all(axis=1).to_numpy()
         codes = data[[group]].iloc[kept]
         _, levels, _ = _prepare_group(codes.dropna(), group)
-        pts[group] = pd.Categorical(codes[group], categories=levels)
+        pts[group] = _with_levels(codes[group], levels)
 
     # One factor for both axes, so that each arrow points along its loading. A
     # factor per axis stretches the arrows unevenly and bends every direction.

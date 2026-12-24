@@ -124,6 +124,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   be drawn, where they stopped with an internal error.
 - `pca_plot()` draws the scores when the `group` column is called `PC1` or
   `PC2`, where it drew the group's codes on that axis.
+- `dumbbell_plot()`, `estimation_plot(two_panel=True)` and `pca_plot()` draw a
+  group with an unused category without the deprecation warning of pandas 3.
 
 ## [0.4.0] - 2026-11-22
 

@@ -87,6 +87,7 @@ def test_a_missing_value_does_not_move_the_quantiles():
 
 
 def test_the_logrank_test_counts_the_groups_at_risk():
+    pytest.importorskip("lifelines")
     # survival::survdiff() in R gives chi-squared 6.04204987 on 1 degree of
     # freedom, p = 0.0139690553: group c is censored before the first event.
     time = [*range(1, 11), *range(3, 13), 0.1, 0.2, 0.3]
@@ -102,6 +103,7 @@ def test_the_logrank_test_counts_the_groups_at_risk():
 
 
 def test_any_categorical_container_gives_the_groups():
+    pytest.importorskip("lifelines")
     g = ["b", "a", "b", "a"]
     for group in (pd.Series(g, dtype="category"), pd.Categorical(g),
                   pd.CategoricalIndex(g)):
@@ -113,6 +115,7 @@ def test_any_categorical_container_gives_the_groups():
 
 
 def test_the_precision_recall_curve_follows_the_thresholds():
+    pytest.importorskip("sklearn")
     y = [1, 0, 1, 0, 0, 1, 0, 1]
     s = [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2]
     fig = dp.pr_curve_plot(y, s).draw(show=False)
@@ -130,6 +133,7 @@ def test_the_precision_recall_curve_follows_the_thresholds():
 @pytest.mark.parametrize("labels", [("true", "false"), ("count", "other"),
                                     ("predicted", "label")])
 def test_a_confusion_matrix_takes_any_class_label(labels):
+    pytest.importorskip("sklearn")
     a, b = labels
     d = dp.confusion_matrix_plot([a, b, a, a], [a, a, b, a]).data
     cells = {(t, p): n for t, p, n in zip(d["true"], d["predicted"], d["count"],

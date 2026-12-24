@@ -503,6 +503,7 @@ def test_a_duration_is_not_a_numeric_column(plot):
 
 
 def test_a_group_called_after_a_component_leaves_the_scores_alone():
+    pytest.importorskip("sklearn", reason="PCA delegates to scikit-learn")
     cy = crop_yield()
     cols = ["rainfall", "yield"]
     scores = pca_plot(cy, cols=cols).data
@@ -514,6 +515,7 @@ def test_a_group_called_after_a_component_leaves_the_scores_alone():
 
 
 def test_a_column_of_rounding_errors_is_constant_and_one_in_a_tiny_unit_is_not():
+    pytest.importorskip("sklearn", reason="PCA delegates to scikit-learn")
     cy = crop_yield()[["rainfall", "fertiliser", "yield"]]
     shares = pca_plot(cy).labels.x
     cy["diff"] = (cy["rainfall"] + cy["fertiliser"] + cy["yield"]) - (

@@ -32,7 +32,7 @@ from plotnine import (
 )
 
 from ._checks import _check_conf_level
-from ._groups import _free_name, _group_scales, _prepare_group
+from ._groups import _free_name, _group_scales, _prepare_group, _with_levels
 from .palette import ACCENT, BRAND
 from .theme import (
     legend_inside as _legend_inside,
@@ -263,7 +263,7 @@ def dumbbell_plot(data, category, value, group, legend_inside=False, title=None)
 
     # Order categories by the first level's value so the plot reads top to bottom.
     order = list(wide.sort_values(ends[0])[category])
-    wide[category] = pd.Categorical(wide[category], categories=order, ordered=True)
+    wide[category] = _with_levels(wide[category], order, ordered=True)
 
     long = pd.concat([
         pd.DataFrame({category: wide[category], group: level, value: wide[end]})
