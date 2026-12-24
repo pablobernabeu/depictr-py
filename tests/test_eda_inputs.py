@@ -203,3 +203,22 @@ def test_numeric_groups_are_ordered_by_value_and_labelled_whole():
     assert "(vs. 1)" in p.labels.y
     assert dp.estimation_plot(e, "v", "k", reference=2.0, n_boot=20,
                               seed=1).differences["reference"].tolist() == [2, 2]
+
+
+@pytest.mark.parametrize("plot", [dp.correlation_heatmap, dp.explore_pairs])
+def test_the_pairwise_plots_choose_their_columns_alike(plot):
+    d = pd.DataFrame({"a": [1.0, 2, 4, 3], "b": [2.0, 1, 5, 5], "c": [3.0, 9, 1, 2],
+                      "stay": pd.to_timedelta([1, 2, 3, 4], unit="D")})
+
+    def shown(p):
+        if plot is dp.correlation_heatmap:
+            return list(p.data["var1"].cat.categories)
+        return list(_panels(p)[0].data.columns)
+
+    # A duration is no number, as in R, whose is.numeric() refuses a difftime.
+    assert sorted(shown(plot(d))) == ["a", "b", "c"]
+    for cols in (d.columns[:2], d.columns[:2].to_numpy(), ("a", "b")):
+        assert sorted(shown(plot(d, cols=cols))) == ["a", "b"]
+    for cols in ([], "a"):
+        with pytest.raises(ValueError, match="at least two numeric columns"):
+            plot(d, cols=cols)

@@ -23,6 +23,7 @@ from plotnine import (
     theme,
 )
 
+from ._checks import _select_columns
 from ._groups import _group_scales, _prepare_group
 from .compose import arrange_plots
 from .palette import BRAND
@@ -151,8 +152,9 @@ def explore_pairs(data, cols=None, title=None):
     >>> p = dp.explore_pairs(cy, cols=["rainfall", "fertiliser", "yield"])
     """
     if cols is None:
-        cols = list(data.select_dtypes("number").columns)
+        cols = list(_select_columns(data, None).columns)
     else:
+        cols = [cols] if isinstance(cols, str) else list(cols)
         missing = [c for c in cols if c not in data.columns]
         if missing:
             raise KeyError(f"not column(s) of `data`: {missing}")

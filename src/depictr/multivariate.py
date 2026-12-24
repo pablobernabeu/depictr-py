@@ -31,6 +31,7 @@ from plotnine import (
     scale_y_continuous,
 )
 
+from ._checks import _is_constant, _select_columns
 from ._groups import _prepare_group
 from .palette import ACCENT, BRAND
 from .theme import scale_colour_depictr, scale_fill_depictr, theme_depictr
@@ -59,18 +60,10 @@ def _require_scipy():
 def _numeric_frame(data, cols):
     """Select numeric columns and drop rows with any missing value.
 
-    ``cols`` can be any sequence of names, such as a slice of ``data.columns``,
-    and a single string is one name. Without it, every numeric column is taken.
-    pandas counts a duration as a number, and it is left out here, as R's
-    ``is.numeric()`` leaves out a ``difftime``.
-
     PCA and clustering have no natural handling of missing data, so rows with an
     ``NA`` in any of the selected columns are dropped (complete-case analysis).
     """
-    if cols is None:
-        num = data.select_dtypes(include="number", exclude="timedelta")
-    else:
-        num = data[[cols] if isinstance(cols, str) else list(cols)]
+    num = _select_columns(data, cols)
     if num.shape[1] < 2:
         raise ValueError("Need at least two numeric columns for a multivariate plot.")
     return num.dropna()
@@ -81,19 +74,15 @@ def _standardise(num):
 
     A numpy z-score with scikit-learn's ``StandardScaler`` semantics: the
     population (ddof=0) standard deviation, with a constant column centred to
-    zeros rather than divided by zero. A column counts as constant when its
-    deviation is at most 1e-12 times its largest absolute value, the R twin's
-    rule. Rounding leaves a column such as the row totals of a set of
-    proportions a deviation of about 1e-16, which would otherwise be scaled up
-    to a variable of unit variance. The absolute floor of 1e-15 catches a column
-    of rounding errors around zero, such as the difference of two equal sums.
-    Kept free of scikit-learn because ``dendrogram_plot`` shares this helper,
-    and the dendrogram needs nothing beyond scipy, a core dependency.
+    zeros rather than divided by zero. So is a column that is constant up to
+    rounding error, such as the row totals of a set of proportions, which would
+    otherwise be scaled up to a variable of unit variance. Kept free of
+    scikit-learn because ``dendrogram_plot`` shares this helper, and the
+    dendrogram needs nothing beyond scipy, a core dependency.
     """
     X = num.to_numpy(dtype=float)
     scale = X.std(axis=0)
-    size = np.abs(X).max(axis=0, initial=0.0)
-    constant = scale <= np.maximum(1e-12 * size, 1e-15)
+    constant = np.array([_is_constant(num.iloc[:, j]) for j in range(X.shape[1])])
     scale[constant] = 1.0
     X = (X - X.mean(axis=0)) / scale
     X[:, constant] = 0.0

@@ -75,6 +75,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   groups still at risk at the first event, as R's `survdiff()` does. It also
   takes the groups as a `pd.Categorical` or a `CategoricalIndex`.
 - `confusion_matrix_plot()` accepts class labels such as 'true' and 'count'.
+- `timeseries_plot()`, `decompose_plot()` and `seasonal_plot()` put a series
+  with a datetime or period index in time order first, where unsorted dates
+  gave a wrong moving average, decomposition or season. They drop observations
+  without a date with a warning, as the R functions do, and refuse a series
+  with no date at all.
+- `timeseries_plot()` and `decompose_plot()` draw an index in a time zone on a
+  date axis, where they replaced it with observation numbers.
+- `seasonal_plot()` and `decompose_plot()` refuse dates that skip a month,
+  quarter or day when the period is 12, 4 or 7, where every later observation
+  moved to the wrong season. `seasonal_plot()` still draws a `PeriodIndex`
+  across a gap.
+- `decompose_plot()` reads a `period` within rounding error of a whole number
+  as that number, rounds any other fraction down with a warning and refuses a
+  period below 2, where it cut 11.999999 to 11.
+- `timeseries_plot()` refuses a `rolling` window that is not a whole number of
+  at least 1, where it cut 3.9 to 3. `None` and 0 still draw no overlay.
+- `scree_plot()` draws the cumulative line to its last component, where a sum
+  that rounded just past 1 lost its last point.
+- `pca_plot()`, `scree_plot()`, `cluster_plot()`, `silhouette_plot()` and
+  `dendrogram_plot()` treat a column that is constant up to rounding error,
+  such as the totals of proportions, as constant, where they scaled it to unit
+  variance.
+- The same five functions, `correlation_heatmap()` and `explore_pairs()` take
+  an Index, an array or a tuple as `cols` and leave duration columns out of the
+  default columns. An empty `cols` is refused, where it meant every numeric
+  column.
+- `pca_plot()` draws a numeric code as a `group`, which stopped the figure, and
+  leaves it out of the default `cols`. It keeps the category order of a
+  categorical `group`, so the colours of such groups can change, and accepts a
+  frame with repeated index labels, as `pd.concat()` gives.
+- `cluster_plot()` keeps the category order of a categorical passed as
+  `clusters`, where it sorted the labels, and `p.clusters` is then categorical
+  too.
+- `check_figure()` audits a fill, shape or line type only where the layer draws
+  it. A fill mapped for black lines or unfilled markers passed the colour
+  checks, and a shape mapped for lines counted as redundant encoding.
 
 ## [0.4.0] - 2026-11-22
 

@@ -34,7 +34,7 @@ from plotnine import (
     theme,
 )
 
-from ._checks import _is_constant
+from ._checks import _is_constant, _select_columns
 from ._groups import _MAX_NUMERIC_GROUPS, _free_name, _group_scales, _prepare_group
 from .audit import _legible_text_colour
 from .palette import ACCENT, BRAND, depictr_palette
@@ -292,7 +292,7 @@ def correlation_heatmap(data, cols=None, method="pearson", show_values=True,
     if (isinstance(digits, bool) or not isinstance(digits, numbers.Integral)
             or digits < 0):
         raise ValueError("`digits` must be a whole number of 0 or more.")
-    num = data[cols] if cols else data.select_dtypes("number")
+    num = _select_columns(data, cols)
     # Text cannot be correlated, and a datetime would be correlated as the
     # integers that store it. The wording is that of the R twin's
     # correlation_heatmap().

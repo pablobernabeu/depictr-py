@@ -27,6 +27,19 @@ def _check_conf_level(conf_level, allow_none: bool = False) -> None:
         )
 
 
+def _select_columns(data, cols):
+    """The columns named in ``cols``, or every numeric column without it.
+
+    ``cols`` can be any sequence of names, such as a slice of ``data.columns``,
+    and a single string is one name. pandas counts a duration as a number, and
+    it is left out of the numeric columns here, as R's ``is.numeric()`` leaves
+    out a ``difftime``.
+    """
+    if cols is None:
+        return data.select_dtypes(include="number", exclude="timedelta")
+    return data[[cols] if isinstance(cols, str) else list(cols)]
+
+
 def _is_constant(values) -> bool:
     """Whether a column is constant, or constant up to rounding error.
 
