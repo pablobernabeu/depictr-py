@@ -202,14 +202,15 @@ def _infer_period(x, period):
 _TS_EPS = 1e-5
 
 
-def _whole_period(period):
+def _whole_period(period, what="A seasonal plot"):
     """A seasonal period as whole seasons, rounded down with a warning if need be.
 
     A period such as 365.25 / 7, the weeks in a year, has no whole number of
     seasons, so it is rounded down and a ``UserWarning`` says so. The R twin
     rounds such a frequency down with a message, as R's ``stl()`` does. A
     period below 2 leaves no seasons to compare and is refused, as the R twin
-    refuses such a frequency.
+    refuses such a frequency. ``what`` names what needs the seasons in that
+    refusal.
     """
     if period is None:
         return None
@@ -218,7 +219,7 @@ def _whole_period(period):
     if abs(value - nearest) < _TS_EPS:
         value = float(nearest)
     if value < 2:
-        raise ValueError("A seasonal plot needs a seasonal series (period >= 2).")
+        raise ValueError(f"{what} needs a seasonal series (period >= 2).")
     whole = math.floor(value)
     if whole != value:
         warnings.warn(
@@ -381,7 +382,9 @@ def decompose_plot(x, period=None, model="additive", title=None):
     period : int, optional
         Seasonal period. Inferred from a monthly, quarterly or daily index when
         omitted (12, 4 and 7 respectively, since a daily index is taken as
-        weekly).
+        weekly). A period that is not a whole number, such as 365.25 / 7 for
+        weekly data, is rounded down to whole seasons with a ``UserWarning``. A
+        period below 2 is refused.
     model : {"additive", "multiplicative"}
         The decomposition model.
     title : str, optional
@@ -409,7 +412,7 @@ def decompose_plot(x, period=None, model="additive", title=None):
     if model not in {"additive", "multiplicative"}:
         raise ValueError("`model` must be 'additive' or 'multiplicative'.")
     series = _as_complete_series(_in_time_order(_as_series(x)))
-    period = _infer_period(series, period)
+    period = _infer_period(series, _whole_period(period, "Decomposition"))
 
     result = seasonal_decompose(series.to_numpy(), model=model, period=period)
     pieces = {

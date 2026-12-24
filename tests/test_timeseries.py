@@ -358,6 +358,29 @@ def test_a_period_below_two_is_refused():
             ts.seasonal_plot(np.arange(24.0), period=period)
 
 
+def test_decompose_plot_reads_its_period_as_seasonal_plot_does():
+    # The series repeats itself exactly every twelve observations. A period a
+    # rounding error below 12 is 12, and leaves no residual, where one of 11
+    # would leave up to 7.42.
+    pytest.importorskip("statsmodels")
+    values = np.tile(np.arange(12.0), 6)
+    expected = ts.decompose_plot(values, period=12)
+    assert _residual(expected) < 1e-12
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        p = ts.decompose_plot(values, period=11.999999)
+    pd.testing.assert_frame_equal(p.data, expected.data)
+    message = "Period 12.5 is not a whole number; using 12 seasons per cycle."
+    with pytest.warns(UserWarning, match=re.escape(message)) as caught:
+        p = ts.decompose_plot(values, period=12.5)
+    assert caught[0].filename == __file__
+    pd.testing.assert_frame_equal(p.data, expected.data)
+    for period in (1, 1.5, 0, -12):
+        with pytest.raises(ValueError, match=re.escape(
+                "Decomposition needs a seasonal series (period >= 2).")):
+            ts.decompose_plot(values, period=period)
+
+
 def test_annual_index_is_not_a_seasonal_period():
     # An annual index once mapped to period 1, which is not a seasonal period:
     # seasonal_plot drew one point per "cycle" and neither function complained.
