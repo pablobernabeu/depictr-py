@@ -348,6 +348,34 @@ def test_cluster_plot_draws_supplied_clusters():
     assert _builds(p)
 
 
+def test_cluster_plot_keeps_the_declared_order_of_supplied_clusters():
+    # The R twin keeps the order of a factor's levels, without the levels no
+    # row uses. Each centroid takes the colour of its own cluster.
+    pytest.importorskip("sklearn", reason="k-means delegates to scikit-learn")
+    frame = WB.copy()
+    frame.loc[frame.index[:3], "income"] = np.nan
+    kept = frame[NUM].notna().all(axis=1).to_numpy()
+    dose = np.array(["low", "mid", "high"])[np.arange(len(frame)) % 3]
+    declared = pd.Categorical(dose, categories=["none", "low", "mid", "high"],
+                              ordered=True)
+    for given in (declared, pd.Series(declared), pd.Series(declared, index=frame.index)):
+        p = cluster_plot(frame, cols=NUM, clusters=given)
+        assert p.data["cluster"].cat.categories.tolist() == ["low", "mid", "high"]
+        assert p.data["cluster"].tolist() == dose[kept].tolist()
+        assert p.clusters.tolist() == dose[kept].tolist()
+        assert p.clusters.index.equals(frame.index[kept])
+        cent = p.layers[2]._data.set_index("cluster")
+        means = p.data.groupby("cluster", observed=True)[["PC1", "PC2"]].mean()
+        assert cent.index.categories.tolist() == ["low", "mid", "high"]
+        for level in ("low", "mid", "high"):
+            np.testing.assert_allclose(cent.loc[level], means.loc[level])
+        assert _builds(p)
+    # Plain labels are sorted, and come back as they were given.
+    p = cluster_plot(frame, cols=NUM, clusters=dose)
+    assert p.data["cluster"].cat.categories.tolist() == ["high", "low", "mid"]
+    assert not isinstance(p.clusters.dtype, pd.CategoricalDtype)
+
+
 def test_cluster_plot_supplied_clusters_must_match_the_rows():
     pytest.importorskip("sklearn", reason="k-means delegates to scikit-learn")
     with pytest.raises(ValueError, match="`clusters` must have one entry per row of `data`."):

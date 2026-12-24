@@ -319,6 +319,9 @@ def cluster_plot(data, cols=None, k=3, title=None, clusters=None):
         or PAM clustering. When it is given, it is drawn and k-means is not
         run. It needs one entry per row of ``data``. Rows with a missing value
         in ``cols`` are dropped from both, and the labels are kept as they are.
+        A categorical keeps the order of its categories in the legend and the
+        palette, and categories no row uses are left out. Other labels are
+        sorted.
 
     Returns
     -------
@@ -379,11 +382,15 @@ def cluster_plot(data, cols=None, k=3, title=None, clusters=None):
         # The complete-case rows by position, so a repeated index cannot
         # misalign the labels.
         kept = data[num.columns].notna().all(axis=1).to_numpy()
-        labels = pd.Series(np.asarray(clusters)[kept], index=num.index, name="cluster")
+        if isinstance(getattr(clusters, "dtype", None), pd.CategoricalDtype):
+            given = pd.Categorical(clusters)[kept].remove_unused_categories()
+        else:
+            given = np.asarray(clusters)[kept]
+        labels = pd.Series(given, index=num.index, name="cluster")
         cent = (pd.DataFrame(scores, columns=["PC1", "PC2"])
                 .groupby(labels.to_numpy(), sort=True).mean()
                 .rename_axis("cluster").reset_index())
-    levels = pd.Categorical(labels.to_numpy()).categories
+    levels = pd.Categorical(labels).categories
     cent["cluster"] = pd.Categorical(cent["cluster"], categories=levels)
 
     pts = pd.DataFrame({
