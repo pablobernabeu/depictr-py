@@ -596,6 +596,31 @@ def test_an_even_window_longer_than_the_series_draws_nothing():
     assert np.isnan(roll).all()
 
 
+def test_a_window_that_is_not_a_whole_number_from_one_is_refused():
+    # Truncated, 3.9 would draw a 3-point average and 0.5 an overlay without a
+    # value. The messages are the R twin's.
+    for rolling, message in (
+        (3.9, "`rolling` must be a whole number (got 3.9)."),
+        (1.2, "`rolling` must be a whole number (got 1.2)."),
+        (0.5, "`rolling` must be a positive integer."),
+        (-3, "`rolling` must be a positive integer."),
+        (np.nan, "`rolling` must be a single positive integer."),
+        (np.inf, "`rolling` must be a single positive integer."),
+        (True, "`rolling` must be a single positive integer."),
+        ("12", "`rolling` must be a single positive integer."),
+    ):
+        with pytest.raises(ValueError, match=re.escape(message)):
+            ts.timeseries_plot(V, rolling=rolling)
+    # A whole number counts whatever type holds it, rounding error included.
+    expected = _overlay(ts.timeseries_plot(V, rolling=12))
+    for rolling in (12.0, np.int64(12), np.float32(12), 0.1 * 3 * 40):
+        np.testing.assert_array_equal(
+            _overlay(ts.timeseries_plot(V, rolling=rolling)), expected)
+    # None and 0 ask for the raw line only.
+    for rolling in (None, 0):
+        assert len(ts.timeseries_plot(V, rolling=rolling).layers) == 1
+
+
 def _residual(p):
     """The largest absolute residual a decompose_plot() figure draws."""
     data = p.data

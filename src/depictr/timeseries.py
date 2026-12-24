@@ -12,6 +12,7 @@ the seasonal plot (one line per cycle) need only depictr's core dependencies.
 from __future__ import annotations
 
 import math
+import numbers
 import warnings
 
 import numpy as np
@@ -569,8 +570,8 @@ def timeseries_plot(x, rolling=None, title=None):
         which centres the average on its observation, as equal weights over an
         even window cannot. A window that runs off either end of the series, or
         reaches a missing value, is
-        missing too, so the overlay breaks where the line does. Omit for the
-        raw line only.
+        missing too, so the overlay breaks where the line does. The window is
+        a whole number of at least 1. Omit for the raw line only.
     title : str, optional
 
     Returns
@@ -602,9 +603,25 @@ def timeseries_plot(x, rolling=None, title=None):
     if rolling:
         # Taken over the series with its gaps, so a window that reaches one is
         # missing as well.
-        df = df.assign(roll=_moving_average(df["value"], int(rolling)))
+        df = df.assign(roll=_moving_average(df["value"], _whole_window(rolling)))
         p = p + geom_line(aes(y="roll"), data=df, color=ACCENT, size=1.0, na_rm=True)
     return p + labs(x="", y="Value", title=title) + theme_depictr()
+
+
+def _whole_window(rolling):
+    """The window of a moving average, refused unless it is a whole number from 1.
+
+    A fraction a rounding error away from a whole number is that number, to
+    the tolerance of the R twin, whose messages these are.
+    """
+    if (isinstance(rolling, bool) or not isinstance(rolling, numbers.Real)
+            or not math.isfinite(rolling)):
+        raise ValueError("`rolling` must be a single positive integer.")
+    if rolling < 1:
+        raise ValueError("`rolling` must be a positive integer.")
+    if abs(rolling - round(rolling)) > np.finfo(float).eps ** 0.5:
+        raise ValueError(f"`rolling` must be a whole number (got {rolling:.7g}).")
+    return round(rolling)
 
 
 def _moving_average(values, window):
@@ -621,9 +638,8 @@ def _moving_average(values, window):
     a missing value, gives NaN, as R's ``filter()`` gives NA.
     """
     values = np.asarray(values, dtype=float)
-    if window < 2 or window % 2:
-        # An odd window is centred already. A negative one takes the same path,
-        # so pandas refuses it with its own error.
+    if window % 2:
+        # An odd window is centred already.
         return pd.Series(values).rolling(window, center=True).mean().to_numpy()
     out = np.full(values.shape, np.nan)
     # np.convolve() swaps its arguments when the weights are the longer of the
