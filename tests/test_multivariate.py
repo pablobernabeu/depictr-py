@@ -371,5 +371,34 @@ def test_silhouette_plot():
 
 
 def test_needs_two_numeric_columns():
-    with pytest.raises(ValueError):
-        dendrogram_plot(WB, cols=["age"])
+    # An empty list and a single name select fewer than two columns.
+    for cols in (["age"], "age", []):
+        with pytest.raises(ValueError, match="Need at least two numeric columns"):
+            dendrogram_plot(WB, cols=cols)
+
+
+@pytest.mark.parametrize(
+    "plot", [pca_plot, scree_plot, cluster_plot, dendrogram_plot, silhouette_plot])
+def test_cols_takes_any_sequence_of_names(plot):
+    # A slice of the frame's columns is the usual way to name a run of them.
+    if plot is not dendrogram_plot:
+        pytest.importorskip("sklearn", reason="the plot delegates to scikit-learn")
+    frame = crop_yield()
+    names = frame.columns[2:6]
+    expected = plot(frame, cols=list(names)).data
+    for cols in (names, names.to_numpy(), tuple(names)):
+        pd.testing.assert_frame_equal(plot(frame, cols=cols).data, expected)
+
+
+@pytest.mark.parametrize(
+    "plot", [pca_plot, scree_plot, cluster_plot, dendrogram_plot, silhouette_plot])
+def test_a_duration_is_not_a_numeric_column(plot):
+    # pandas' select_dtypes("number") takes a duration for a number, which the
+    # R twin's is.numeric() does not. A datetime is left out by both.
+    if plot is not dendrogram_plot:
+        pytest.importorskip("sklearn", reason="the plot delegates to scikit-learn")
+    frame = crop_yield()
+    hours = np.random.default_rng(0).integers(1, 100, len(frame))
+    timed = frame.assign(stay=pd.to_timedelta(hours, unit="h"),
+                         seen=pd.Timestamp("2026-01-01"))
+    pd.testing.assert_frame_equal(plot(timed).data, plot(frame).data)

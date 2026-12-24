@@ -58,10 +58,18 @@ def _require_scipy():
 def _numeric_frame(data, cols):
     """Select numeric columns and drop rows with any missing value.
 
+    ``cols`` can be any sequence of names, such as a slice of ``data.columns``,
+    and a single string is one name. Without it, every numeric column is taken.
+    pandas counts a duration as a number, and it is left out here, as R's
+    ``is.numeric()`` leaves out a ``difftime``.
+
     PCA and clustering have no natural handling of missing data, so rows with an
     ``NA`` in any of the selected columns are dropped (complete-case analysis).
     """
-    num = data[cols] if cols else data.select_dtypes("number")
+    if cols is None:
+        num = data.select_dtypes(include="number", exclude="timedelta")
+    else:
+        num = data[[cols] if isinstance(cols, str) else list(cols)]
     if num.shape[1] < 2:
         raise ValueError("Need at least two numeric columns for a multivariate plot.")
     return num.dropna()
