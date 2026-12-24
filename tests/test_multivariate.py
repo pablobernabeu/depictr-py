@@ -328,6 +328,43 @@ def test_standardise_matches_standardscaler():
     np.testing.assert_allclose(_standardise(frame), expected, atol=1e-12)
 
 
+def test_a_column_constant_up_to_rounding_is_constant():
+    # The totals of rows of proportions differ from 1 in the last digit alone,
+    # and the mean of a column of 0.1 can differ from 0.1 there too. Neither
+    # holds any variance to scale to 1.
+    rng = np.random.default_rng(0)
+    shares = rng.dirichlet([2, 3, 4], size=30)
+    frame = pd.DataFrame(shares, columns=["a", "b", "c"])
+    total = frame["a"] + frame["b"] + frame["c"] + np.tile([0, 2.3e-16], 15)
+    assert total.nunique() > 1
+    noisy = frame.assign(total=total, tenth=0.1, zero=0.0)
+    np.testing.assert_array_equal(_standardise(noisy)[:, 3:], 0.0)
+    # The rule is relative to the size of a column, so small values that vary
+    # keep their variance.
+    small = _standardise(frame * 1e-15)
+    np.testing.assert_allclose(small.std(axis=0), 1.0)
+    np.testing.assert_allclose(small, _standardise(frame), atol=1e-9)
+
+
+def test_a_column_constant_up_to_rounding_leaves_the_plots_unchanged():
+    # Such a column takes no share of the variance and has an arrow of no
+    # length, as an exactly constant one does.
+    pytest.importorskip("sklearn", reason="PCA delegates to scikit-learn")
+    frame = WB[NUM].dropna().reset_index(drop=True)
+    exact = frame.assign(k=0.3)
+    noisy = frame.assign(k=np.where(np.arange(len(frame)) % 7 == 0, 0.1 + 0.2, 0.3))
+    assert noisy["k"].nunique() == 2
+    p, q = pca_plot(exact), pca_plot(noisy)
+    assert (p.labels.x, p.labels.y) == (q.labels.x, q.labels.y)
+    pd.testing.assert_frame_equal(p.layers[1]._data, q.layers[1]._data)
+    assert q.layers[1]._data["xend"].iloc[-1] == 0
+    pd.testing.assert_frame_equal(scree_plot(exact).data, scree_plot(noisy).data)
+    pd.testing.assert_series_equal(cluster_plot(exact).clusters,
+                                   cluster_plot(noisy).clusters)
+    pd.testing.assert_frame_equal(dendrogram_plot(exact).data,
+                                  dendrogram_plot(noisy).data)
+
+
 def test_silhouette_plot():
     pytest.importorskip("sklearn", reason="silhouettes delegate to scikit-learn")
     assert _builds(silhouette_plot(WB, cols=NUM, k=3, title="Silhouette"))

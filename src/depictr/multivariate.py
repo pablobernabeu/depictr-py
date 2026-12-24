@@ -71,16 +71,21 @@ def _standardise(num):
     """Return the columns centred and scaled to unit variance, as an array.
 
     A numpy z-score with scikit-learn's ``StandardScaler`` semantics: the
-    population (ddof=0) standard deviation, and a scale of 1 substituted where
-    the deviation is zero, so a constant column is centred to zeros rather than
-    divided by zero. Kept free of scikit-learn because ``dendrogram_plot``
-    shares this helper, and the dendrogram needs nothing beyond scipy, a core
-    dependency.
+    population (ddof=0) standard deviation, with a constant column centred to
+    zeros rather than divided by zero. A column counts as constant when its
+    deviation is at most 1e-12 times its largest absolute value. Rounding leaves
+    a column such as the row totals of a set of proportions a deviation of about
+    1e-16, which would otherwise be scaled up to a variable of unit variance.
+    Kept free of scikit-learn because ``dendrogram_plot`` shares this helper,
+    and the dendrogram needs nothing beyond scipy, a core dependency.
     """
     X = num.to_numpy(dtype=float)
     scale = X.std(axis=0)
-    scale[scale == 0] = 1.0
-    return (X - X.mean(axis=0)) / scale
+    constant = scale <= 1e-12 * np.abs(X).max(axis=0, initial=0.0)
+    scale[constant] = 1.0
+    X = (X - X.mean(axis=0)) / scale
+    X[:, constant] = 0.0
+    return X
 
 
 def _nice_label(name):
