@@ -3,6 +3,7 @@
 import copy
 import io
 import warnings
+from types import SimpleNamespace
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -177,6 +178,26 @@ def test_pca_plot_mistyped_group_names_the_column():
 def test_scree_plot():
     pytest.importorskip("sklearn", reason="the scree plot delegates to scikit-learn")
     assert _builds(scree_plot(WB, cols=NUM, title="Scree"))
+
+
+def test_scree_plot_draws_the_cumulative_line_to_its_end(monkeypatch):
+    # The y-axis stops at 1, and plotnine leaves out a point past it. These
+    # shares add up to 1.0000000000000002 in floating point. They are set by
+    # hand, since the last digit of a real decomposition varies by platform.
+    pytest.importorskip("sklearn", reason="the scree plot delegates to scikit-learn")
+    shares = np.array([0.4, 0.2, 0.15, 0.15, 0.1])
+    assert np.cumsum(shares)[-1] > 1
+    fitted = SimpleNamespace(explained_variance_ratio_=shares)
+    monkeypatch.setattr("sklearn.decomposition.PCA",
+                        lambda: SimpleNamespace(fit=lambda X: fitted))
+    p = scree_plot(WB, cols=NUM)
+    assert p.data["cumulative"].iloc[-1] == 1.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", PlotnineWarning)
+        fig = p.draw(show=False)
+    (line,) = fig.axes[0].get_lines()
+    plt.close(fig)
+    np.testing.assert_array_equal(line.get_ydata(), p.data["cumulative"])
 
 
 def test_cluster_plot():

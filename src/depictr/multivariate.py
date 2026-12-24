@@ -248,7 +248,9 @@ def scree_plot(data, cols=None, title=None):
     df = pd.DataFrame({
         "component": np.arange(1, len(var) + 1),
         "variance": var,
-        "cumulative": np.cumsum(var),
+        # Rounding can carry the running sum just past 1, where the scale's
+        # limits would leave the last points out.
+        "cumulative": np.minimum(np.cumsum(var), 1.0),
     })
     df["component"] = pd.Categorical(df["component"], ordered=True)
 
