@@ -82,15 +82,18 @@ def _standardise(num):
     A numpy z-score with scikit-learn's ``StandardScaler`` semantics: the
     population (ddof=0) standard deviation, with a constant column centred to
     zeros rather than divided by zero. A column counts as constant when its
-    deviation is at most 1e-12 times its largest absolute value. Rounding leaves
-    a column such as the row totals of a set of proportions a deviation of about
-    1e-16, which would otherwise be scaled up to a variable of unit variance.
+    deviation is at most 1e-12 times its largest absolute value, the R twin's
+    rule. Rounding leaves a column such as the row totals of a set of
+    proportions a deviation of about 1e-16, which would otherwise be scaled up
+    to a variable of unit variance. The absolute floor of 1e-15 catches a column
+    of rounding errors around zero, such as the difference of two equal sums.
     Kept free of scikit-learn because ``dendrogram_plot`` shares this helper,
     and the dendrogram needs nothing beyond scipy, a core dependency.
     """
     X = num.to_numpy(dtype=float)
     scale = X.std(axis=0)
-    constant = scale <= 1e-12 * np.abs(X).max(axis=0, initial=0.0)
+    size = np.abs(X).max(axis=0, initial=0.0)
+    constant = scale <= np.maximum(1e-12 * size, 1e-15)
     scale[constant] = 1.0
     X = (X - X.mean(axis=0)) / scale
     X[:, constant] = 0.0

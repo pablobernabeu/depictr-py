@@ -426,17 +426,18 @@ def test_standardise_matches_standardscaler():
 def test_a_column_constant_up_to_rounding_is_constant():
     # The totals of rows of proportions differ from 1 in the last digit alone,
     # and the mean of a column of 0.1 can differ from 0.1 there too. Neither
-    # holds any variance to scale to 1.
+    # holds any variance to scale to 1, nor does what is left of the totals
+    # once 1 is taken away.
     rng = np.random.default_rng(0)
     shares = rng.dirichlet([2, 3, 4], size=30)
     frame = pd.DataFrame(shares, columns=["a", "b", "c"])
     total = frame["a"] + frame["b"] + frame["c"] + np.tile([0, 2.3e-16], 15)
     assert total.nunique() > 1
-    noisy = frame.assign(total=total, tenth=0.1, zero=0.0)
+    noisy = frame.assign(total=total, tenth=0.1, zero=0.0, left=total - 1)
     np.testing.assert_array_equal(_standardise(noisy)[:, 3:], 0.0)
     # The rule is relative to the size of a column, so small values that vary
     # keep their variance.
-    small = _standardise(frame * 1e-15)
+    small = _standardise(frame * 1e-9)
     np.testing.assert_allclose(small.std(axis=0), 1.0)
     np.testing.assert_allclose(small, _standardise(frame), atol=1e-9)
 
