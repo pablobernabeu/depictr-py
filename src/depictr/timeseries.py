@@ -52,8 +52,9 @@ def _as_series(x):
     """Coerce the input to a Series of floats, keeping its index and its gaps.
 
     A Series keeps its index, and a 1-D array becomes a Series over a plain
-    integer index. The index is used only as the x-axis of the series plot, so a
-    datetime, period or integer index all work. A frame or 2-D array with one
+    integer index. A datetime or period index gives the plots their dates and
+    the order of the observations, and any other index is accepted and not
+    read. A frame or 2-D array with one
     column is read as that column, so a frame keeps its index. Several columns
     are refused: read row by row, as a flattened array is, they would be
     interleaved into one sequence.
@@ -75,6 +76,33 @@ def _as_series(x):
     if n_cols != 1:
         raise ValueError(_SEVERAL_COLUMNS.format(n_cols))
     return pd.Series(arr.reshape(-1))
+
+
+def _in_time_order(series):
+    """A dated series in time order, without the observations that have no date.
+
+    A moving average, a decomposition and the seasons of a cycle all read each
+    row as the step after the one above it. An observation without a date has
+    no place in that order, so it is left out, with a warning that counts such
+    observations. The sort is stable, so observations that share a date keep
+    their order. Without a datetime or period index, the rows are taken to be in
+    order already.
+    """
+    if not isinstance(series.index, (pd.DatetimeIndex, pd.PeriodIndex)):
+        return series
+    dated = series.index.notna()
+    if not dated.all():
+        # stacklevel 3 points past the plotting function to the caller's line.
+        warnings.warn(
+            f"{int((~dated).sum())} observation(s) with a missing time were "
+            f"dropped.",
+            UserWarning,
+            stacklevel=3,
+        )
+        series = series[dated]
+    if not series.index.is_monotonic_increasing:
+        series = series.sort_index(kind="stable")
+    return series
 
 
 def _as_complete_series(x):
@@ -328,12 +356,14 @@ def decompose_plot(x, period=None, model="additive", title=None):
     Parameters
     ----------
     x : pandas.Series or array-like
-        The series. A datetime or period index sets the x-axis, and otherwise
-        the observation number is used. Missing values at either end are
-        trimmed. An internal missing value is an error, since dropping it would shift
-        every later observation and misalign the components. A frame or 2-D
-        array with one column is read as that column, and one with several
-        columns is refused.
+        The series. A datetime or period index sets the x-axis and the order
+        of the observations, so unsorted input is handled correctly.
+        Observations without a date are left out with a ``UserWarning``.
+        Without such an index, the observation number is used. Missing values at
+        either end are trimmed. An internal missing value is an error, since
+        dropping it would shift every later observation and misalign the
+        components. A frame or 2-D array with one column is read as that
+        column, and one with several columns is refused.
     period : int, optional
         Seasonal period. Inferred from a monthly, quarterly or daily index when
         omitted (12, 4 and 7 respectively, since a daily index is taken as
@@ -364,7 +394,7 @@ def decompose_plot(x, period=None, model="additive", title=None):
 
     if model not in {"additive", "multiplicative"}:
         raise ValueError("`model` must be 'additive' or 'multiplicative'.")
-    series = _as_complete_series(x)
+    series = _as_complete_series(_in_time_order(_as_series(x)))
     period = _infer_period(series, period)
 
     result = seasonal_decompose(series.to_numpy(), model=model, period=period)
@@ -426,11 +456,13 @@ def seasonal_plot(x, period=None, title=None):
     Parameters
     ----------
     x : pandas.Series or array-like
-        The series. Missing values at either end are trimmed. An internal
-        missing value is an error, since dropping it would assign every later
-        observation to the wrong position in the period. A frame or 2-D array
-        with one column is read as that column, and one with several columns is
-        refused.
+        The series. A datetime or period index sets the order of the
+        observations, so unsorted input is handled correctly, and observations
+        without a date are left out with a ``UserWarning``. Missing values at
+        either end are trimmed. An internal missing value is an error, since
+        dropping it would assign every later observation to the wrong position
+        in the period. A frame or 2-D array with one column is read as that
+        column, and one with several columns is refused.
     period : int, optional
         Seasonal period. Inferred from a monthly, quarterly or daily index when
         omitted (12, 4 and 7 respectively, since a daily index is taken as
@@ -456,7 +488,7 @@ def seasonal_plot(x, period=None, title=None):
     ... )
     >>> p = dp.seasonal_plot(series, period=12)
     """
-    series = _as_complete_series(x)
+    series = _as_complete_series(_in_time_order(_as_series(x)))
     period = _infer_period(series, _whole_period(period))
 
     values = series.to_numpy()
@@ -506,10 +538,13 @@ def timeseries_plot(x, rolling=None, title=None):
     Parameters
     ----------
     x : pandas.Series or array-like
-        The series. A datetime or period index sets the x-axis, and otherwise
-        the observation number is used. A missing value keeps its place on the
-        axis and leaves a break in the line. A frame or 2-D array with one
-        column is read as that column, and one with several columns is refused.
+        The series. A datetime or period index sets the x-axis and the order
+        of the observations, so unsorted input is handled correctly.
+        Observations without a date are left out with a ``UserWarning``.
+        Without such an index, the observation number is used. A missing value
+        keeps its place on the axis and leaves a break in the line. A frame or
+        2-D array with one column is read as that column, and one with several
+        columns is refused.
     rolling : int, optional
         Window length for a centred moving average, drawn over the series in
         the accent colour. An odd window averages each observation with the
@@ -543,7 +578,7 @@ def timeseries_plot(x, rolling=None, title=None):
     >>> series = pd.Series(50 + 0.3 * t + rng.normal(0, 3, 120))
     >>> p = dp.timeseries_plot(series, rolling=12)
     """
-    series = _as_series(x)
+    series = _in_time_order(_as_series(x))
     idx = series.index
     x_vals = idx.to_timestamp() if isinstance(idx, pd.PeriodIndex) else idx
     if not np.issubdtype(np.asarray(x_vals).dtype, np.datetime64):
