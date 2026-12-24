@@ -31,13 +31,12 @@ from plotnine import (
     labs,
     scale_color_identity,
     scale_fill_gradientn,
-    scale_size_area,
 )
 
 from ._checks import _check_conf_level
 from .audit import _legible_text_colour
 from .palette import BRAND, depictr_palette
-from .theme import _scale_fills, scale_colour_depictr, theme_depictr
+from .theme import _scale_area, _scale_fills, scale_colour_depictr, theme_depictr
 
 
 def _require_sklearn():
@@ -501,7 +500,7 @@ def calibration_plot(y_true, y_score, n_bins=10, title=None, conf_level=0.95,
         p
         + geom_line(color=BRAND, size=0.7)
         + geom_point(aes(size="n"), color=BRAND, alpha=0.7)
-        + scale_size_area(name="n", max_size=7)
+        + _scale_area(name="n", max_size=7)
         + labs(x="Mean predicted probability", y="Observed frequency", title=title)
         + theme_depictr()
     )

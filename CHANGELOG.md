@@ -111,6 +111,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `check_figure()` audits a fill, shape or line type only where the layer draws
   it. A fill mapped for black lines or unfilled markers passed the colour
   checks, and a shape mapped for lines counted as redundant encoding.
+- `calibration_plot()` and `influence_plot()` size their points in proportion
+  to the number of cases and to Cook's distance. The smallest value was drawn
+  with almost no area, so a bin of 29 cases nearly vanished beside one of 31.
 
 ## [0.4.0] - 2026-11-22
 

@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 import statsmodels.api as sm
 import statsmodels.formula.api as smf
+from matplotlib.collections import PathCollection
 from plotnine.composition import Compose
 
 import depictr as dp
@@ -134,3 +135,36 @@ def test_a_confusion_matrix_takes_any_class_label(labels):
     cells = {(t, p): n for t, p, n in zip(d["true"], d["predicted"], d["count"],
                                           strict=True)}
     assert cells == {(a, a): 2, (a, b): 1, (b, a): 1, (b, b): 0}
+
+
+# --- point areas ------------------------------------------------------------
+
+
+def _drawn_areas(plot):
+    """The areas of the points, in the units of matplotlib, in data order."""
+    fig = plot.draw(show=False)
+    areas = np.concatenate([c.get_sizes() for c in fig.axes[0].collections
+                            if isinstance(c, PathCollection)])
+    plt.close(fig)
+    return areas
+
+
+def test_calibration_points_have_areas_in_proportion_to_their_cases():
+    rng = np.random.default_rng(1)
+    score = rng.uniform(size=95)
+    p = dp.calibration_plot((rng.uniform(size=95) < score).astype(int), score)
+    n = p.data["n"].to_numpy()
+    assert set(n) == {9, 10}
+    areas = _drawn_areas(p)
+    # The outline adds a constant to every radius, so the ratio is near, not equal.
+    np.testing.assert_allclose(areas[n == 9][0] / areas[n == 10][0], 0.9, atol=0.02)
+
+
+def test_influence_points_have_areas_in_proportion_to_cooks_distance():
+    x = np.array([1.0, 2.0, 3.0, 4.0])
+    fit = smf.ols("y ~ x", pd.DataFrame({"x": x, "y": [2.0, 3.0, 1.0, 2.0]})).fit()
+    cooks = fit.get_influence().cooks_distance[0]
+    areas = _drawn_areas(dp.influence_plot(fit))
+    # 0.276 / 0.389, by hand from the leverages 0.7 and 0.3.
+    np.testing.assert_allclose(cooks.min() / cooks.max(), 0.708, atol=0.001)
+    np.testing.assert_allclose(areas.min() / areas.max(), 0.708, atol=0.03)

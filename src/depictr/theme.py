@@ -11,6 +11,9 @@ from __future__ import annotations
 import copy
 
 import numpy as np
+
+# plotnine requires mizani, on which its scales are built.
+from mizani.bounds import rescale_max
 from plotnine import (
     element_blank,
     element_line,
@@ -18,6 +21,7 @@ from plotnine import (
     element_text,
     scale_color_manual,
     scale_fill_manual,
+    scale_size_area,
     theme,
     theme_minimal,
 )
@@ -122,6 +126,15 @@ def _sized_to_the_data(scale, n, order="default"):
 
     scale.palette = palette
     return scale
+
+
+def _scale_area(name, max_size):
+    """A size scale whose point areas are proportional to the values.
+
+    ``scale_size_area()`` is meant to start at zero, but in plotnine 0.15 it
+    starts at the smallest value, which then gets no area at all.
+    """
+    return scale_size_area(name=name, max_size=max_size, rescaler=rescale_max)
 
 
 def _scale_fills(scale, values) -> list[str]:

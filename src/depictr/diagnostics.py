@@ -31,11 +31,10 @@ from plotnine import (
     geom_ribbon,
     ggplot,
     labs,
-    scale_size_area,
 )
 
 from .palette import BRAND
-from .theme import theme_depictr
+from .theme import _scale_area, theme_depictr
 
 
 def _require_statsmodels():
@@ -393,7 +392,7 @@ def influence_plot(model, title=None):
         ggplot(df, aes("leverage", "studentised", size="cooks"))
         + geom_hline(yintercept=0, linetype="dashed", color="#9e9e9e")
         + geom_point(color=BRAND, alpha=0.5)
-        + scale_size_area(max_size=10, name="Cook's distance")
+        + _scale_area(name="Cook's distance", max_size=10)
         + labs(x="Leverage (hat value)", y="Studentised residual", title=title)
         + theme_depictr()
     )
