@@ -109,14 +109,18 @@ def _in_time_order(series):
 def _x_values(series):
     """The x-axis of a series: its dates, or else the observation numbers.
 
-    Dates in a time zone stay in it, as plotnine draws them. Local times
-    without their zone would repeat an hour when summer time ends.
+    Times in a time zone stay in it, as plotnine draws them, since local times
+    without their zone would repeat an hour when summer time ends. Whole days,
+    each at midnight, are drawn as the calendar dates they are. In a zone with
+    summer time, plotnine can put the tick of a year at 23:00 on the day
+    before, and label it 31 December.
     """
     idx = series.index
     if isinstance(idx, pd.PeriodIndex):
         return idx.to_timestamp()
     if isinstance(idx, pd.DatetimeIndex):
-        return idx
+        local = idx.tz_localize(None)
+        return local if (local == local.normalize()).all() else idx
     return np.arange(len(series))
 
 

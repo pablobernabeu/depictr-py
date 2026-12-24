@@ -777,21 +777,29 @@ def test_dates_in_a_time_zone_set_the_x_axis():
     idx = pd.DatetimeIndex(["2022-01-01", "2022-01-02", "2022-06-01"],
                            tz="Europe/Madrid")
     p = ts.timeseries_plot(pd.Series([1.0, 2.0, 3.0], index=idx))
-    assert p.data["x"].tolist() == idx.tolist()
+    assert p.data["x"].tolist() == idx.tz_localize(None).tolist()
     (line,), _ = _draw(p)
-    np.testing.assert_allclose(np.diff(line[:, 0]), [1, 150], atol=0.05)
+    np.testing.assert_array_equal(np.diff(line[:, 0]), [1, 150])
+    # A year's tick is at 1 January of the local calendar. The tick that
+    # plotnine gives dates in this zone can fall an hour earlier.
+    years = pd.date_range("2018-01-01", periods=72, freq="MS", tz="Europe/Madrid")
+    fig = ts.timeseries_plot(pd.Series(np.arange(72.0), index=years)).draw(show=False)
+    labels = [t.get_text() for t in fig.axes[0].get_xticklabels()]
+    plt.close(fig)
+    assert labels[0] == "2018-01-01"
+    assert {label[4:] for label in labels} == {"-01-01"}
     # Hourly dates across the end of summer time stay one hour apart, where
     # local times without their zone would give the hour from 02:00 twice.
     hourly = pd.date_range("2022-10-29 22:00", periods=8, freq="h",
                            tz="Europe/Madrid")
     p = ts.timeseries_plot(pd.Series(np.arange(8.0), index=hourly))
+    assert p.data["x"].tolist() == hourly.tolist()
     (line,), _ = _draw(p)
     np.testing.assert_allclose(np.diff(line[:, 0]), 1 / 24, atol=1e-6)
     pytest.importorskip("statsmodels")
     monthly = pd.Series(V, index=S.index.to_timestamp().tz_localize("UTC"))
-    p = ts.decompose_plot(monthly)
-    assert p.data["x"].tolist() == monthly.index.tolist() * 4
-    assert _builds(p)
+    pd.testing.assert_frame_equal(ts.decompose_plot(monthly).data,
+                                  ts.decompose_plot(S).data)
 
 
 def test_several_columns_are_refused():
