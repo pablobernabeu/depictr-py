@@ -106,7 +106,9 @@ def check_figure(plot, width_cm: float = 17.78, render_width_cm: float = 17.78,
     layer contributes its colours when it maps colour or fill to a discrete
     scale, even if it draws a single colour, or when it draws two or more.
     Groups drawn one per layer are therefore audited as they would be in one
-    layer. A colour set as a constant, as in ``geom_point(colour="red")``, is
+    layer. A fill that a layer inherits but does not draw is left out: lines
+    have nothing to fill, nor have points whose marker has no interior or a
+    smooth without its band. A colour set as a constant, as in ``geom_point(colour="red")``, is
     left out, even when another layer sets a different one, and so is a lone
     colour passed through ``scale_colour_identity()``. The audit cannot tell
     such a colour from decoration, so a colour meant to tell groups apart
@@ -162,7 +164,8 @@ def check_figure(plot, width_cm: float = 17.78, render_width_cm: float = 17.78,
     across the layers that draw the encoding colours. They are gathered as the
     colours are. A layer contributes the values it maps to a discrete scale, or
     the two or more it draws, and a shape or line type set as a constant is
-    left out. Zero means that colour alone tells the groups apart, so a reader
+    left out, as is one that the layer does not draw, such as a shape mapped
+    for lines. Zero means that colour alone tells the groups apart, so a reader
     who cannot see the difference between the colours cannot tell the groups
     apart either.
 
@@ -703,14 +706,38 @@ def _layer_mapped(layer, plot) -> set[str]:
     return mapped - set(layer.geom.aes_params)
 
 
-def _layer_ink(data, aesthetic: str,
+def _rows_drawing(geom, data, aesthetic: str) -> np.ndarray:
+    """Which rows of a layer's data draw an aesthetic, as plotnine draws them.
+
+    The data hold whatever the layer maps or inherits, drawn or not, so those
+    of a line can have a fill and a shape. A geom draws only the aesthetics it
+    declares, and two kinds of geom do not always draw the fill they declare. A
+    point, or that of a point range, shows it only in a marker with an interior,
+    and a smooth only in its band, which ``se=False`` leaves out.
+    """
+    from plotnine import geom_point, geom_pointrange, geom_smooth
+    from plotnine.scales.scale_shape import FILLED_SHAPES
+
+    if aesthetic not in geom.aesthetics():
+        return np.zeros(len(data), dtype=bool)
+    if aesthetic == "fill" and isinstance(geom, (geom_point, geom_pointrange)):
+        return np.array([shape in FILLED_SHAPES for shape in data["shape"]],
+                        dtype=bool)
+    if aesthetic == "fill" and isinstance(geom, geom_smooth):
+        return np.full(len(data), {"ymin", "ymax"} <= set(data.columns))
+    return np.ones(len(data), dtype=bool)
+
+
+def _layer_ink(data, aesthetic: str, draws,
                applies: bool) -> list[tuple[int, str, float]]:
     """The colour one aesthetic of a layer draws on each row, and its alpha.
 
     Returns ``(row, declared, alpha)`` for each row of the layer data that
-    draws something, with ``declared`` in canonical hex. Where the geom does
-    not pass its alpha to this aesthetic, the colour's own alpha is all there
-    is. A row drawn fully transparent is left out, since it shows nothing.
+    draws something, with ``declared`` in canonical hex. ``draws`` says which
+    rows draw the aesthetic at all, as ``_rows_drawing()`` gives them. Where the
+    geom does not pass its alpha to this aesthetic, the colour's own alpha is
+    all there is. A row drawn fully transparent is left out, since it shows
+    nothing.
     """
     values = data[aesthetic].to_numpy()
     if "alpha" in data:
@@ -718,9 +745,9 @@ def _layer_ink(data, aesthetic: str,
     else:
         layer_alpha = np.ones(len(values))
     out = []
-    for row, (value, layer_a) in enumerate(zip(values, layer_alpha,
-                                               strict=True)):
-        parsed = _parse_colour(value)
+    for row, (value, layer_a, drawn) in enumerate(zip(values, layer_alpha,
+                                                      draws, strict=True)):
+        parsed = _parse_colour(value) if drawn else None
         if parsed is None:
             continue
         declared, own = parsed
@@ -796,9 +823,10 @@ def _figure_colour_encoding(plot, background: str) -> _Encoding:
     as they would in a single layer. A constant set on a layer is not a
     mapping, and a colour passed through an identity scale is drawn as given.
     A layer that draws one such colour alone carries nothing, since the audit
-    cannot tell it from decoration. A continuous scale is a smooth ramp, where
-    neighbouring colours are meant to be close, so the distance between them
-    says nothing about whether groups can be told apart.
+    cannot tell it from decoration. An aesthetic that a layer holds but does
+    not draw, such as the fill a line inherits, is left out. A continuous scale
+    is a smooth ramp, where neighbouring colours are meant to be close, so the
+    distance between them says nothing about whether groups can be told apart.
 
     Shape and line type are gathered by the same rule from the layers that draw
     the encoding colours. Either counts as varying alongside them when those
@@ -853,7 +881,8 @@ def _figure_colour_encoding(plot, background: str) -> _Encoding:
         for aesthetic in ("color", "fill"):
             if aesthetic in continuous or aesthetic not in data:
                 continue
-            rows = _layer_ink(data, aesthetic, aesthetic in targets)
+            draws = _rows_drawing(layer.geom, data, aesthetic)
+            rows = _layer_ink(data, aesthetic, draws, aesthetic in targets)
             # Distinct after normalisation: two spellings of one colour are one
             # colour, and an unmapped layer that draws only that carries
             # nothing.
@@ -861,17 +890,17 @@ def _figure_colour_encoding(plot, background: str) -> _Encoding:
             if distinct and (aesthetic in mapped or len(distinct) >= 2):
                 ink[aesthetic] = rows
         if ink:
-            carriers.append((ink, data, mapped))
+            carriers.append((ink, layer.geom, data, mapped))
     encodes = {
         aesthetic for aesthetic in ("color", "fill")
-        if len({declared for ink, _, _ in carriers
+        if len({declared for ink, *_ in carriers
                 for _, declared, _ in ink.get(aesthetic, [])}) >= 2
     }
 
     sets: dict[str, set[tuple[str, str]]] = {"color": set(), "fill": set()}
     marks: list[_Drawn] = []
     others: dict[str, set] = {"shape": set(), "linetype": set()}
-    for carried, data, mapped in carriers:
+    for carried, geom, data, mapped in carriers:
         ink = {aesthetic: rows for aesthetic, rows in carried.items()
                if aesthetic in encodes}
         if not ink:
@@ -885,7 +914,8 @@ def _figure_colour_encoding(plot, background: str) -> _Encoding:
         for aesthetic, seen in others.items():
             if aesthetic not in data:
                 continue
-            values = set(data[aesthetic].dropna())
+            draws = _rows_drawing(geom, data, aesthetic)
+            values = set(data.loc[draws, aesthetic].dropna())
             if aesthetic in mapped or len(values) >= 2:
                 seen.update(values)
     return _Encoding(
