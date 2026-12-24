@@ -757,6 +757,15 @@ def test_observations_without_a_date_are_dropped_with_a_warning():
                 _overlay(p), [np.nan, 1, 1, 1, 1, np.nan])
 
 
+def test_a_series_without_any_date_is_refused():
+    undated = pd.Series([1.0, 2.0], index=pd.DatetimeIndex([pd.NaT, pd.NaT]))
+    message = re.escape("The index of `x` is missing for every observation.")
+    with pytest.raises(ValueError, match=message):
+        ts.timeseries_plot(undated)
+    with pytest.raises(ValueError, match=message):
+        ts.seasonal_plot(undated, period=12)
+
+
 def test_the_seasonal_plots_drop_observations_without_a_date():
     # Kept, the undated row would count as a month of its own.
     idx = pd.date_range("2020-01-01", periods=36, freq="MS")

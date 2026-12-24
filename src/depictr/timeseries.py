@@ -93,6 +93,8 @@ def _in_time_order(series):
         return series
     dated = series.index.notna()
     if not dated.all():
+        if not dated.any():
+            raise ValueError("The index of `x` is missing for every observation.")
         # stacklevel 3 points past the plotting function to the caller's line.
         warnings.warn(
             f"{int((~dated).sum())} observation(s) with a missing time were "
