@@ -56,6 +56,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `posterior_plot()` leaves out the sampler's index columns and log densities,
   as the R function does, where it drew `.chain` and `lp__` as parameters.
   `frequentist_bayesian_plot()` matches the `b_` names of brms.
+- `pr_curve_plot()` joins the points of the curve in the order of the
+  thresholds. Every vertical drop was drawn upside down, which made the curve
+  look better than it is. The average precision was right.
+- `influence_plot()` and `residual_diagnostics_plot()` take the leverage of a
+  GLM at the working weights of the fit, as R's `hatvalues()` does. Under a
+  link that is not canonical, such as a Gamma model with a log link, the
+  leverages, studentised residuals and Cook's distances differed from R's.
+- `residual_diagnostics_plot()`, `influence_plot()` and `qq_plot()` leave out
+  the rows of a GLM with a weight of zero, which stopped them with a
+  linear-algebra error.
+- `residual_diagnostics_plot()` and `model_report()` plot the deviance
+  residuals of a binomial model with fractional weights, such as
+  inverse-probability weights, where they stopped with an overflow error.
+- `qq_plot()` leaves out missing and infinite values, which moved every other
+  point and removed the reference line.
+- `survival_plot()` gives the log-rank test the degrees of freedom of the
+  groups still at risk at the first event, as R's `survdiff()` does. It also
+  takes the groups as a `pd.Categorical` or a `CategoricalIndex`.
+- `confusion_matrix_plot()` accepts class labels such as 'true' and 'count'.
 
 ## [0.4.0] - 2026-11-22
 

@@ -22,6 +22,7 @@ from plotnine import (
     geom_errorbar,
     geom_hline,
     geom_line,
+    geom_path,
     geom_point,
     geom_step,
     geom_text,
@@ -312,7 +313,9 @@ def pr_curve_plot(y_true, y_score, title=None):
     return (
         ggplot(df, aes("recall", "precision"))
         + geom_abline(intercept=baseline, slope=0, linetype="dashed", color="#9e9e9e")
-        + geom_line(color=BRAND, size=0.9)
+        # geom_path() joins the points in the order of the thresholds.
+        # geom_line() sorts them by recall and so reverses each vertical drop.
+        + geom_path(color=BRAND, size=0.9)
         + annotate("text", x=0.98, y=0.04, ha="right",
                    label=f"AP = {ap:.3f}", color=BRAND, fontweight="bold")
         + labs(x="Recall", y="Precision", title=title)
@@ -349,9 +352,11 @@ def confusion_matrix_plot(y_true, y_pred, normalise=None, title=None):
     m = _require_sklearn()
     labels = sorted(pd.unique(pd.concat([pd.Series(y_true), pd.Series(y_pred)])))
     cm = m.confusion_matrix(y_true, y_pred, labels=labels, normalize=normalise)
-    long = (pd.DataFrame(cm, index=labels, columns=labels)
-            .reset_index(names="true")
-            .melt(id_vars="true", var_name="predicted", value_name="count"))
+    # Built cell by cell, so that no class label becomes a column name.
+    k = len(labels)
+    long = pd.DataFrame({"true": labels * k,
+                         "predicted": [c for c in labels for _ in range(k)],
+                         "count": cm.ravel(order="F")})
     fmt = "{:.2f}" if normalise else "{:.0f}"
     long["label"] = long["count"].map(lambda v: fmt.format(v))
     long["true"] = pd.Categorical(long["true"], categories=labels[::-1], ordered=True)

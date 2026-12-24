@@ -241,7 +241,9 @@ def survival_plot(time, event, group=None, conf_level=0.95, risk_table=False,
         group (in a single group, ``"all"``, when ``group`` is not given) at
         round times from 0 to at most the longest follow-up, which are the
         time-axis breaks when ``risk_table=True``. When grouped, it also
-        carries ``.logrank_p`` and ``.logrank_stat``. Its data hold one row
+        carries ``.logrank_p`` and ``.logrank_stat``. The test counts the
+        groups still at risk at the first event, and with fewer than two of
+        them, both are ``None``. Its data hold one row
         per time in each group's event table, with the columns ``time``,
         ``surv`` and ``group`` and, unless ``conf_level`` is ``None``,
         ``lower`` and ``upper``.
@@ -322,7 +324,7 @@ def survival_plot(time, event, group=None, conf_level=0.95, risk_table=False,
     # risk-table rows list the groups identically.
     if isinstance(getattr(group, "dtype", None), pd.CategoricalDtype):
         seen = set(groups.tolist())
-        levels = [c for c in group.cat.categories if c in seen]
+        levels = [c for c in group.dtype.categories if c in seen]
     else:
         levels = list(pd.unique(groups))
 
@@ -383,8 +385,16 @@ def survival_plot(time, event, group=None, conf_level=0.95, risk_table=False,
     logrank_p = logrank_stat = None
     if multi:
         from lifelines.statistics import multivariate_logrank_test
-        res = multivariate_logrank_test(time, groups, event)
-        logrank_p, logrank_stat = res.p_value, res.test_statistic
+        from scipy.stats import chi2
+
+        # A group that has left the risk set before the first event expects no
+        # event, so it adds no degree of freedom, as in R's survdiff().
+        first = time[event == 1].min(initial=np.inf)
+        df = len(set(groups[time >= first].tolist())) - 1
+        if df > 0:
+            res = multivariate_logrank_test(time, groups, event)
+            logrank_stat = res.test_statistic
+            logrank_p = chi2.sf(logrank_stat, df)
         if logrank is None:
             warnings.warn(
                 "survival_plot() adds the log-rank test as a subtitle when "
@@ -394,8 +404,8 @@ def survival_plot(time, event, group=None, conf_level=0.95, risk_table=False,
                 "it out.",
                 FutureWarning, stacklevel=2,
             )
-        if logrank is None or logrank:
-            subtitle = (f"Log-rank χ²({len(levels) - 1}) = {logrank_stat:.1f}, "
+        if (logrank is None or logrank) and logrank_stat is not None:
+            subtitle = (f"Log-rank χ²({df}) = {logrank_stat:.1f}, "
                         f"$p$ {_apa_p(logrank_p)}")
 
     at_risk_df = pd.DataFrame(at_risk_rows)

@@ -45,6 +45,7 @@ from plotnine import (
 from .compose import arrange_plots
 from .diagnostics import (
     _fitted_values,
+    _influence,
     _is_binary,
     _is_binomial,
     _is_fitted_model,
@@ -52,6 +53,7 @@ from .diagnostics import (
     _quantile_residuals,
     _raw_residuals,
     _require_statsmodels,
+    _rows_in_fit,
     _studentised_residuals,
     binned_residual_plot,
     qq_plot,
@@ -76,7 +78,8 @@ def _residuals_vs_fitted(model, title=None):
     Logit or Probit fit plots its deviance residuals against its fitted means.
     """
     resid, label = _raw_residuals(model)
-    df = pd.DataFrame({"fitted": _fitted_values(model), "resid": resid})
+    df = pd.DataFrame({"fitted": _fitted_values(model),
+                       "resid": resid})[_rows_in_fit(model)]
     return (
         ggplot(df, aes("fitted", "resid"))
         + geom_hline(yintercept=0, linetype="dashed", color="#9e9e9e")
@@ -96,7 +99,8 @@ def _scale_location(model, title=None):
     """
     fitted = _fitted_values(model)
     root_abs = np.sqrt(np.abs(_studentised_residuals(model)))
-    df = pd.DataFrame({"fitted": fitted, "root_abs": root_abs})
+    df = pd.DataFrame({"fitted": fitted,
+                       "root_abs": root_abs})[_rows_in_fit(model)]
     return (
         ggplot(df, aes("fitted", "root_abs"))
         + geom_point(color=BRAND, size=2, alpha=0.6)
@@ -114,11 +118,11 @@ def _residuals_vs_leverage(model, title=None):
     with high leverage and a residual far from zero can change the fitted
     coefficients substantially on its own, so it should be checked.
     """
-    infl = model.get_influence()
+    infl = _influence(model)
     df = pd.DataFrame({
         "leverage": np.asarray(infl.hat_matrix_diag),
         "studentised": _studentised_residuals(model),
-    })
+    })[_rows_in_fit(model)]
     return (
         ggplot(df, aes("leverage", "studentised"))
         + geom_hline(yintercept=0, linetype="dashed", color="#9e9e9e")
@@ -182,11 +186,12 @@ def residual_diagnostics_plot(model, title=None, glm_panels=True, seed=None):
     ``seed``. A binomial model's residual panel is
     [`depictr.binned_residual_plot`][] (Gelman & Hill, 2007). Other families
     plot their deviance residuals against the fitted values, since the binned
-    plot takes binomial models only. A family
-    other than the binomial, Poisson, Gaussian and Gamma has no quantile
-    residual here. Its Q-Q panel plots the deviance residuals, and the axis
-    says so. A Logit or Probit fit is plotted against its fitted probabilities,
-    as the binomial GLM of the same model is.
+    plot takes binomial models only. A family other than the binomial, Poisson,
+    Gaussian and Gamma has no quantile residual here, and neither has a binomial
+    fit with fractional weights. The Q-Q panel then plots the deviance
+    residuals, and the axis says so. A row with a weight of zero is left out of
+    every panel. A Logit or Probit fit is plotted against its fitted
+    probabilities, as the binomial GLM of the same model is.
 
     Parameters
     ----------
