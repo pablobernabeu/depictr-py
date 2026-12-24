@@ -36,14 +36,18 @@ from plotnine import (
 )
 
 from ._checks import _check_conf_level
+from ._groups import _free_name, _whole_numbers
 from .palette import BRAND
+from .tables import _levels
 from .terms import (
     _INTERCEPT_PATTERN,
     _check_distinct,
     _check_label_count,
     _check_labels,
+    _closing_paren,
     _design_labels,
     _term_labels,
+    _variable_name,
     _warn_unused_labels,
     interaction_separator,
 )
@@ -118,6 +122,13 @@ _FORMULA_TOKEN = re.compile(
 )
 
 
+def _formula_rhs(formula: str) -> str:
+    """The predictor side of a formula, after the first ``~`` that is not part
+    of a string literal."""
+    masked = re.sub(r""""[^"]*"|'[^']*'""", lambda m: " " * len(m.group()), formula)
+    return formula[masked.find("~") + 1:]
+
+
 def _predictor_columns(model, frame: pd.DataFrame) -> list[str]:
     """Source columns the formula names as predictors, in formula order.
 
@@ -130,18 +141,31 @@ def _predictor_columns(model, frame: pd.DataFrame) -> list[str]:
     formula = getattr(model.model, "formula", None)
     if not formula:
         return [c for c in frame.columns if c != response]
-    formula = str(formula)
-    # The first "~" outside a string literal separates the response.
-    masked = re.sub(r""""[^"]*"|'[^']*'""", lambda m: " " * len(m.group()), formula)
-    rhs = formula[masked.find("~") + 1:]
     named = []
-    for token in _FORMULA_TOKEN.finditer(rhs):
+    for token in _FORMULA_TOKEN.finditer(_formula_rhs(str(formula))):
         if token.group("quoted"):
             named.append(token.group("quoted")[1:-1])
         elif token.group("name"):
             named.append(token.group("name"))
     columns = set(frame.columns)
     return [c for c in dict.fromkeys(named) if c in columns and c != response]
+
+
+def _categorical_columns(model, frame: pd.DataFrame, predictors: list[str]) -> set[str]:
+    """The predictors that enter the model as categories.
+
+    Text and categoricals do, and so do booleans, which pandas calls numeric,
+    and any column the formula wraps in ``C()``. The R twin takes a logical and a
+    variable inside ``factor()`` alike.
+    """
+    out = {c for c in predictors if not pd.api.types.is_numeric_dtype(frame[c])
+           or pd.api.types.is_bool_dtype(frame[c])}
+    rhs = _formula_rhs(str(getattr(model.model, "formula", None) or ""))
+    for call in re.finditer(r"(?<![\w.])C\(", rhs):
+        close = _closing_paren(rhs, call.end() - 1)
+        if close > 0:
+            out.add(_variable_name(rhs[call.start():close + 1]))
+    return out.intersection(predictors)
 
 
 def _formula_design(model):
@@ -260,8 +284,9 @@ def _prediction_label(model) -> str:
     return label
 
 
-def _reference_row(frame: pd.DataFrame, predictors: list[str]) -> dict:
-    """Hold each predictor at a single value: numeric at its mean, else the mode.
+def _reference_row(frame: pd.DataFrame, predictors: list[str],
+                   categorical: set[str]) -> dict:
+    """Hold each predictor at a single value: categorical at its mode, else the mean.
 
     The mode is the most common observed level, as in the R twin. It need not be
     the reference level of a treatment-coded categorical, which is the first
@@ -270,10 +295,7 @@ def _reference_row(frame: pd.DataFrame, predictors: list[str]) -> dict:
     row = {}
     for col in predictors:
         s = frame[col]
-        if pd.api.types.is_numeric_dtype(s):
-            row[col] = s.mean()
-        else:
-            row[col] = s.mode().iloc[0]
+        row[col] = s.mode().iloc[0] if col in categorical else s.mean()
     return row
 
 
@@ -287,6 +309,12 @@ def _prediction_band(model, grid: pd.DataFrame, conf_level: float) -> pd.DataFra
     """
     prediction = model.get_prediction(grid, **_offset_arguments(model, len(grid)))
     summary = prediction.summary_frame(alpha=1 - conf_level)
+    if "mean" not in summary:
+        raise TypeError(
+            "The prediction plots need an OLS or GLM result, not one of "
+            f"{type(model.model).__name__}. A logit, probit or count model can be "
+            "refitted with smf.glm() and its family."
+        )
     return pd.DataFrame({
         "fit": summary["mean"].to_numpy(),
         "lower": summary["mean_ci_lower"].to_numpy(),
@@ -322,7 +350,8 @@ def effects_plot(model, var, conf_level: float = 0.95, n: int = 100, title=None)
         source data are available for building the grid.
     var : str
         The predictor to vary along the x-axis: a numeric column that the
-        formula names.
+        formula names. A boolean column, or one the formula wraps in ``C()``,
+        is a category and raises ``TypeError``.
     conf_level : float
         Confidence level for the band, a single number strictly between 0 and
         1.
@@ -352,7 +381,8 @@ def effects_plot(model, var, conf_level: float = 0.95, n: int = 100, title=None)
     predictors = _predictor_columns(model, frame)
     if var not in predictors:
         raise KeyError(f"{var!r} is not a predictor in the fitted model.")
-    if not pd.api.types.is_numeric_dtype(frame[var]):
+    categorical = _categorical_columns(model, frame, predictors)
+    if var in categorical:
         raise TypeError(
             f"effects_plot varies {var!r} continuously, so it must be numeric. "
             "Use interaction_plot for a categorical predictor."
@@ -361,14 +391,16 @@ def effects_plot(model, var, conf_level: float = 0.95, n: int = 100, title=None)
 
     others = [c for c in predictors if c != var]
     grid = pd.DataFrame({var: np.linspace(frame[var].min(), frame[var].max(), n)})
-    for col, value in _reference_row(frame, others).items():
+    for col, value in _reference_row(frame, others, categorical).items():
         grid[col] = value
 
     band = _prediction_band(model, grid, conf_level)
-    df = pd.concat([grid[[var]].reset_index(drop=True), band], axis=1)
+    # Beside the prediction columns, a predictor called fit needs another name.
+    focal = _free_name(var, band.columns)
+    df = band.assign(**{focal: grid[var].to_numpy()})
 
     return (
-        ggplot(df, aes(x=var, y="fit"))
+        ggplot(df, aes(x=focal, y="fit"))
         + geom_ribbon(aes(ymin="lower", ymax="upper"), fill=BRAND, alpha=0.2)
         + geom_line(color=BRAND, size=0.9)
         + labs(x=var, y=_prediction_label(model), title=title)
@@ -397,8 +429,9 @@ def interaction_plot(model, x, group, conf_level: float = 0.95, n: int = 100,
     x : str
         The numeric predictor on the x-axis.
     group : str
-        The categorical predictor whose levels are drawn as separate lines. A
-        level that occurs only in rows the fit dropped is not drawn.
+        The categorical predictor whose levels are drawn as separate lines, in
+        a categorical's declared order and otherwise sorted, as in the R
+        package. A level that occurs only in rows the fit dropped is not drawn.
     conf_level : float
         Confidence level for the bands, a single number strictly between 0
         and 1.
@@ -431,37 +464,45 @@ def interaction_plot(model, x, group, conf_level: float = 0.95, n: int = 100,
     for name in (x, group):
         if name not in predictors:
             raise KeyError(f"{name!r} is not a predictor in the fitted model.")
-    if not pd.api.types.is_numeric_dtype(frame[x]):
+    categorical = _categorical_columns(model, frame, predictors)
+    if x in categorical:
         raise TypeError(f"interaction_plot needs a numeric x; {x!r} is not.")
     _check_grid_terms(model, frame, predictors)
 
     others = [c for c in predictors if c not in (x, group)]
-    held = _reference_row(frame, others)
+    held = _reference_row(frame, others, categorical)
     x_seq = np.linspace(frame[x].min(), frame[x].max(), n)
     # dropna before the levels are taken: the loop below coerces each level with
     # str(), which would turn a missing group value into a real "nan" line and
     # legend entry. Every other grouped function in the package drops first.
-    levels = list(pd.unique(frame[group].dropna()))
+    observed = frame[group].dropna()
+    present = set(observed)
+    levels = [level for level in _levels(observed) if level in present]
     if not levels:
         raise ValueError(f"{group!r} has no non-missing values to group by.")
+    # Codes stored as floats are labelled as whole numbers, as in R.
+    whole = pd.api.types.is_float_dtype(observed) and _whole_numbers(observed)
+    shown = [str(int(level)) if whole else str(level) for level in levels]
 
+    # Beside the prediction columns, a predictor called fit needs another name.
+    x_col = _free_name(x, ["fit", "lower", "upper"])
+    group_col = _free_name(group, ["fit", "lower", "upper", x_col])
     parts = []
-    for level in levels:
+    for level, label in zip(levels, shown, strict=True):
         grid = pd.DataFrame({x: x_seq})
         grid[group] = level
         for col, value in held.items():
             grid[col] = value
-        piece = pd.concat(
-            [grid[[x]].reset_index(drop=True), _prediction_band(model, grid, conf_level)],
-            axis=1,
-        )
-        piece[group] = str(level)
+        piece = _prediction_band(model, grid, conf_level)
+        piece[x_col] = x_seq
+        piece[group_col] = label
         parts.append(piece)
     df = pd.concat(parts, ignore_index=True)
+    df[group_col] = pd.Categorical(df[group_col], categories=shown)
 
-    p = ggplot(df, aes(x=x, y="fit", color=group))
+    p = ggplot(df, aes(x=x_col, y="fit", color=group_col))
     if band:
-        p = p + geom_ribbon(aes(ymin="lower", ymax="upper", fill=group),
+        p = p + geom_ribbon(aes(ymin="lower", ymax="upper", fill=group_col),
                             alpha=0.15, color=None)
     return (
         p

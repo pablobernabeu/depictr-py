@@ -63,6 +63,26 @@ def _draws_to_frame(draws) -> pd.DataFrame:
     )
 
 
+# Columns that a sampler records beside the parameters: its indices, and the log
+# densities of Stan and brms. The R twin leaves out the same ones.
+_INDEX_COLUMNS = (".chain", ".iteration", ".draw", "draw", "chain", "iteration",
+                  ".row")
+_LOG_DENSITIES = ("lp__", "lprior")
+
+
+def _parameters(frame: pd.DataFrame) -> pd.DataFrame:
+    """The columns of a draws table that hold parameters."""
+    densities = [c for c in frame.columns if c in _LOG_DENSITIES]
+    if densities:
+        warnings.warn(f"Dropped the log density {' and '.join(densities)}, which "
+                      "is not a parameter.", UserWarning, stacklevel=4)
+    out = frame.drop(columns=[c for c in frame.columns
+                              if c in _INDEX_COLUMNS or c in _LOG_DENSITIES])
+    if out.shape[1] == 0:
+        raise ValueError("`draws` holds no parameters.")
+    return out
+
+
 def _summarise_draws(draws, labels=None) -> pd.DataFrame:
     """Median and the two credible intervals for every parameter column.
 
@@ -70,7 +90,7 @@ def _summarise_draws(draws, labels=None) -> pd.DataFrame:
     outer interval bounds. ``labels`` remaps the raw parameter names to display
     names.
     """
-    frame = _draws_to_frame(draws)
+    frame = _parameters(_draws_to_frame(draws))
     inner_lo, inner_hi = (1 - _INNER) / 2, (1 + _INNER) / 2
     outer_lo, outer_hi = (1 - _OUTER) / 2, (1 + _OUTER) / 2
     rows = []
@@ -118,6 +138,9 @@ def posterior_plot(draws, labels=None, title=None):
     draws : pandas.DataFrame or dict of array-like
         The draws, one column (or dict entry) per parameter. A dict maps a
         parameter name to a 1-D array of draws. The arrays may differ in length.
+        The columns ``.chain``, ``.iteration``, ``.draw``, ``draw``, ``chain``,
+        ``iteration`` and ``.row`` are read as sampler indices and left out, and
+        so are the log densities ``lp__`` and ``lprior``, with a warning.
     labels : dict, optional
         Remap raw parameter names to display names, ``{raw: shown}``. Names not
         in the mapping are left unchanged. A key that matches no parameter
@@ -168,9 +191,12 @@ def frequentist_bayesian_plot(frequentist, bayesian, title=None):
     and outer 95% credible intervals. The sources are told apart by colour (brand
     blue for frequentist, the palette's orange for Bayesian).
 
-    Only terms present in both sources are drawn. The frequentist confidence
-    level is whatever [`depictr.models.tidy_estimates`][] reads from the model
-    (95% for a fitted statsmodels result), matching the Bayesian outer band.
+    Only terms present in both sources are drawn. They are matched by the label
+    that [`compare_models`][depictr.compare_models] gives them, so the ``b_``
+    prefix of brms is no obstacle, and drawn under the frequentist name. The
+    frequentist confidence level is whatever
+    [`depictr.models.tidy_estimates`][] reads from the model (95% for a fitted
+    statsmodels result), matching the Bayesian outer band.
 
     Parameters
     ----------
@@ -200,6 +226,7 @@ def frequentist_bayesian_plot(frequentist, bayesian, title=None):
     >>> p = dp.frequentist_bayesian_plot(model, draws)
     """
     from .models import tidy_estimates
+    from .terms import _check_distinct, _design_labels, _term_labels
 
     freq = tidy_estimates(frequentist).rename(columns={
         "estimate": "median", "conf_low": "outer_low", "conf_high": "outer_high",
@@ -208,6 +235,16 @@ def frequentist_bayesian_plot(frequentist, bayesian, title=None):
     freq = freq.assign(inner_low=np.nan, inner_high=np.nan,
                        source="Frequentist")
     bayes = _summarise_draws(bayesian).assign(source="Bayesian")
+
+    # The posterior's terms take the names of the frequentist ones they match.
+    auto = ({} if isinstance(frequentist, pd.DataFrame)
+            else _design_labels(frequentist, "times"))
+    for side in (freq, bayes):
+        side["label"] = _term_labels(side["term"], None, auto, "times")
+        _check_distinct(side["term"], side["label"])
+    known = dict(zip(freq["label"], freq["term"], strict=True))
+    bayes["term"] = [known.get(label, term) for label, term
+                     in zip(bayes["label"], bayes["term"], strict=True)]
 
     shared = [t for t in freq["term"] if t in set(bayes["term"])]
     if not shared:

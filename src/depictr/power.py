@@ -26,6 +26,7 @@ from plotnine import (
     geom_vline,
     ggplot,
     labs,
+    scale_linetype_manual,
     scale_y_continuous,
 )
 
@@ -52,6 +53,11 @@ _UPPER_CANDIDATES = ("upper", "ci_high", "conf.high")
 # The R twin's grey88 band and grey50 error bars.
 _BAND_FILL = "#e0e0e0"
 _BAR_COLOUR = "#7f7f7f"
+
+# plotnine's own four line types, then four dash patterns in matplotlib's form
+# of an offset and the lengths drawn and skipped.
+_LINE_PATTERNS = ("solid", "dashed", "dashdot", "dotted", (0, (8, 2)),
+                  (0, (3, 1, 1, 1, 1, 1)), (0, (1, 4)), (0, (8, 2, 2, 2)))
 
 # The fields of pilotr's target_n() and solve_curve() that `solved` reads.
 _SOLVED_FIELDS = ("value", "lo", "hi")
@@ -91,6 +97,27 @@ def _solved_marks(solved):
         raise ValueError("`solved` needs numeric `value`, `lo` and `hi`, as "
                          "pilotr's target_n() returns.")
     return {f: float(v) for f, v in marks.items()}
+
+
+def _plain_numbers(data, columns):
+    """Return ``data`` with the named columns as numbers.
+
+    A sweep read back as text, or stored as a categorical, is read by its
+    values. A label that is no number is refused by name, with the R twin's
+    message.
+    """
+    data = data.copy()
+    for col in columns:
+        if col is None or pd.api.types.is_numeric_dtype(data[col]):
+            continue
+        values = data[col].astype(object)
+        numbers_ = pd.to_numeric(values, errors="coerce")
+        odd = numbers_.isna() & values.notna()
+        if odd.any():
+            raise ValueError(f"The column `{col}` must hold numbers, and it "
+                             f"holds '{values[odd].iloc[0]}'.")
+        data[col] = numbers_
+    return data
 
 
 def _check_column(data, col, arg):
@@ -136,7 +163,9 @@ def power_curve_plot(data, n=None, power=None, group=None, title=None,
         pilotr's ``p_meaningful``.
     group : str, optional
         A column that separates several curves. Each level is drawn as its own
-        line, in its own colour and line type. By default, an ``effect``,
+        line, in its own colour and line type. The eight line types repeat from
+        the ninth curve on. Rows with a missing group are dropped with a
+        warning. By default, an ``effect``,
         ``param`` or ``term`` column with more than one level is used, with a
         warning. Rows that share a sample size with no such column raise a
         ``ValueError``, because joining them would draw a zig-zag.
@@ -223,6 +252,12 @@ def power_curve_plot(data, n=None, power=None, group=None, title=None,
         lower = _pick(data, (f"{power}_lo", *_LOWER_CANDIDATES))
         upper = _pick(data, (f"{power}_hi", *_UPPER_CANDIDATES))
     has_band = lower is not None and upper is not None
+    data = _plain_numbers(data, (n, power, lower, upper))
+    if has_band:
+        # A normal-approximation interval can pass 0 or 1, where the axis ends
+        # and would take the limit, and the band with it, out of the figure.
+        data[lower] = data[lower].clip(0, 1)
+        data[upper] = data[upper].clip(0, 1)
 
     group = _check_column(data, group, "group")
     if group is None:
@@ -239,6 +274,19 @@ def power_curve_plot(data, n=None, power=None, group=None, title=None,
                 UserWarning,
                 stacklevel=2,
             )
+
+    if group is not None:
+        missing = data[group].isna()
+        if len(data) and missing.all():
+            raise ValueError("`group` is missing for every observation.")
+        if missing.any():
+            warnings.warn(
+                f"{int(missing.sum())} observation(s) with a missing group were "
+                "dropped.",
+                UserWarning,
+                stacklevel=2,
+            )
+            data = data[~missing]
 
     rows = data[data[n].notna()]
     if group is None:
@@ -294,8 +342,12 @@ def power_curve_plot(data, n=None, power=None, group=None, title=None,
         p = p + geom_vline(xintercept=marks["value"], linetype="dashed",
                            color=REFERENCE)
     if group:
+        # plotnine's own scale stops at its four patterns.
+        n_curves = len(data[group].cat.categories)
+        patterns = [_LINE_PATTERNS[i % len(_LINE_PATTERNS)] for i in range(n_curves)]
         p = (p + geom_line(size=0.9) + geom_point(size=2)
-             + scale_colour_depictr())
+             + scale_colour_depictr()
+             + scale_linetype_manual(values=patterns))
     else:
         p = (p + geom_line(color=BRAND, size=0.9)
              + geom_point(color=BRAND, size=2))

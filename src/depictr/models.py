@@ -180,9 +180,22 @@ def _reference_position(reference_line, exponentiate: bool):
     return None if np.isnan(value) else value
 
 
+# Count models whose params end with the dispersion, which is no coefficient:
+# exp() of it is not a rate ratio.
+_DISPERSION_MODELS = {"negativebinomial", "negativebinomialp",
+                      "generalizedpoisson", "zeroinflatednegativebinomialp",
+                      "zeroinflatedgeneralizedpoisson"}
+
+
 def _tidy_from_results(model, conf_level: float) -> pd.DataFrame:
     """Read the estimates and intervals of a fitted model, fixed effects only."""
     params = model.params
+    if np.ndim(params) != 1:
+        raise TypeError(
+            f"A {type(getattr(model, 'model', model)).__name__} result has a set "
+            "of coefficients for each outcome. Pass a tidy DataFrame with columns "
+            "term/estimate/conf_low/conf_high, whose terms name the outcome."
+        )
     estimate = np.asarray(params, dtype=float)
     ci = np.asarray(model.conf_int(alpha=1 - conf_level), dtype=float)
     # A formula fit labels its params with a pandas index. A fit from arrays
@@ -202,6 +215,12 @@ def _tidy_from_results(model, conf_level: float) -> pd.DataFrame:
             names = fe_params.index
         elif names is not None:
             names = names[:k_fe]
+    inner = getattr(model, "model", None)
+    if type(inner).__name__.lower() in _DISPERSION_MODELS and names is not None:
+        # The geometric variant has no dispersion, so the rows are counted.
+        slopes = inner.exog.shape[1] + getattr(inner, "k_inflate", 0)
+        if len(estimate) == slopes + 1:
+            estimate, ci, names = estimate[:-1], ci[:-1], names[:slopes]
     if names is None or len(names) != len(estimate):
         raise TypeError(
             "Cannot name the estimates of `model`: its `params` have no index "

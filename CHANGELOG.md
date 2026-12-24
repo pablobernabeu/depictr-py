@@ -38,6 +38,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `summary_table()` orders numeric groups by value, not as text, and labels
   them as whole numbers when a missing value has made them floats.
   `estimation_plot()` labels them in the same way.
+- `effects_plot()` and `interaction_plot()` hold a boolean predictor, and one
+  the formula wraps in `C()`, at its most common level, as they do any other
+  category. They took its mean, which stopped the plot or, where the mean
+  happened to be a level, held the wrong one.
+- `interaction_plot()` keeps the declared order of a categorical `group` and
+  sorts numeric levels by value, so its colours match those of the R package.
+- `effects_plot()` and `interaction_plot()` accept a predictor called `fit`,
+  `lower` or `upper`, and refuse a result whose predictions they cannot read,
+  such as a `Logit`, with a message that says what to fit.
+- `tidy_estimates()` leaves out the dispersion of a negative binomial or
+  generalised Poisson model, which `coefficient_plot()` drew as a rate ratio,
+  and refuses a multinomial result with a clear message.
+- `power_curve_plot()` draws more than four curves, reads sample sizes stored
+  as text or categories as numbers, draws the band up to 0 or 1 when a limit
+  passes it, and drops rows with a missing group with a warning.
+- `posterior_plot()` leaves out the sampler's index columns and log densities,
+  as the R function does, where it drew `.chain` and `lp__` as parameters.
+  `frequentist_bayesian_plot()` matches the `b_` names of brms.
 
 ## [0.4.0] - 2026-11-22
 
