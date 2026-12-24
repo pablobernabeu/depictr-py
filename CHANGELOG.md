@@ -126,6 +126,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `PC2`, where it drew the group's codes on that axis.
 - `dumbbell_plot()`, `estimation_plot(two_panel=True)` and `pca_plot()` draw a
   group with an unused category without the deprecation warning of pandas 3.
+- `missingness_map()` puts the first record at the top, as the R package does
+  and as the data are read, where it was at the bottom.
 
 ## [0.4.0] - 2026-11-22
 

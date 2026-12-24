@@ -31,6 +31,7 @@ from plotnine import (
     scale_fill_gradientn,
     scale_fill_manual,
     scale_y_continuous,
+    scale_y_reverse,
     theme,
 )
 
@@ -359,7 +360,8 @@ def missingness_map(data, sort=True, legend_inside=False, title=None):
     """Tile map of missing values, one column per variable and one row per record.
 
     Variables are ordered from most to least missing, so the columns with the
-    most missing values are on the left. The percentage missing is shown in
+    most missing values are on the left. The first record is at the top, as in the
+    data. The percentage missing is shown in
     each axis label.
 
     Parameters
@@ -410,6 +412,7 @@ def missingness_map(data, sort=True, legend_inside=False, title=None):
                             name=None)
         + labs(x="", y="Record",
                title=title or f"{overall * 100:.1f}% of all values are missing")
+        + scale_y_reverse()
         + theme_depictr(grid="none")
         + theme(axis_text_x=element_text(rotation=45, ha="right"))
     )

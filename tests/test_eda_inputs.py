@@ -4,6 +4,7 @@ and the summary table have to draw as given."""
 import copy
 import warnings
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
@@ -222,3 +223,13 @@ def test_the_pairwise_plots_choose_their_columns_alike(plot):
     for cols in ([], "a"):
         with pytest.raises(ValueError, match="at least two numeric columns"):
             plot(d, cols=cols)
+
+
+def test_missingness_map_puts_the_first_record_at_the_top():
+    d = pd.DataFrame({"a": [None, 1.0, 1.0], "b": [1.0, 1.0, 1.0]})
+    fig = dp.missingness_map(d).draw(show=False)
+    ax = fig.axes[0]
+    low, high = (ax.transData.transform((1, y))[1] for y in ax.get_ylim())
+    first, last = (ax.transData.transform((1, y))[1] for y in (0, -2))
+    plt.close(fig)
+    assert low < last < first < high
