@@ -108,11 +108,12 @@ def check_figure(plot, width_cm: float = 17.78, render_width_cm: float = 17.78,
     Groups drawn one per layer are therefore audited as they would be in one
     layer. A fill that a layer inherits but does not draw is left out: lines
     have nothing to fill, nor have points whose marker has no interior or a
-    smooth without its band. A colour set as a constant, as in ``geom_point(colour="red")``, is
-    left out, even when another layer sets a different one, and so is a lone
-    colour passed through ``scale_colour_identity()``. The audit cannot tell
-    such a colour from decoration, so a colour meant to tell groups apart
-    should be mapped, as ``aes(colour="'treated'")`` maps a constant, with
+    smooth without its band. A colour set as a constant, as in
+    ``geom_point(colour="red")``, is left out, even when another layer sets a
+    different one, and so is a lone colour passed through
+    ``scale_colour_identity()``. The audit cannot tell such a colour from
+    decoration, so a colour meant to tell groups apart should be mapped, as
+    ``aes(colour="'treated'")`` maps a constant, with
     ``scale_colour_manual()`` to fix its values. The outline colours, across
     every layer, are compared among themselves, and so are the fill colours,
     and the row reports the closest pair from either set. An outline is

@@ -358,7 +358,8 @@ def test_cluster_plot_keeps_the_declared_order_of_supplied_clusters():
     dose = np.array(["low", "mid", "high"])[np.arange(len(frame)) % 3]
     declared = pd.Categorical(dose, categories=["none", "low", "mid", "high"],
                               ordered=True)
-    for given in (declared, pd.Series(declared), pd.Series(declared, index=frame.index)):
+    for given in (declared, pd.Series(declared),
+                  pd.Series(declared, index=frame.index)):
         p = cluster_plot(frame, cols=NUM, clusters=given)
         assert p.data["cluster"].cat.categories.tolist() == ["low", "mid", "high"]
         assert p.data["cluster"].tolist() == dose[kept].tolist()
