@@ -189,3 +189,49 @@ def test_brms_names_meet_the_frequentist_terms():
     with pytest.raises(ValueError, match="share the label"):
         dp.frequentist_bayesian_plot(
             model, {**draws, "rainfall": rng.normal(size=400)})
+
+
+def test_a_draws_column_sharing_a_label_is_told_what_can_be_done():
+    # frequentist_bayesian_plot() has no `labels` argument to advise.
+    model = smf.ols("fertiliser ~ rainfall", CY).fit()
+    draws = {"b_Intercept": [1.0, 2, 3], "Intercept": [1.0, 2, 3], "b_rainfall": [1.0, 2, 3]}
+    with pytest.raises(ValueError, match="share the label 'Intercept'; leave one out or "
+                                         "give it another name"):
+        dp.frequentist_bayesian_plot(model, draws)
+
+
+def test_a_term_given_twice_in_one_table_is_refused():
+    table = pd.DataFrame({"term": ["a", "a"], "estimate": [1.0, 2.0],
+                          "conf_low": [0.0, 1.0], "conf_high": [2.0, 3.0]})
+    message = "The term a appears more than once"
+    with pytest.raises(ValueError, match=message):
+        dp.coefficient_plot(table)
+    with pytest.raises(ValueError, match=message):
+        dp.compare_models({"m": table, "n": table.iloc[:1]})
+    # A label for each row tells the two apart.
+    assert len(dp.coefficient_plot(table, labels=["first", "second"]).data) == 2
+
+
+def test_the_precision_and_the_thresholds_of_a_model_are_no_coefficients():
+    from statsmodels.miscmodels.ordinal_model import OrderedModel
+    from statsmodels.othermod.betareg import BetaModel
+
+    rng = np.random.default_rng(1)
+    d = pd.DataFrame({"x": rng.normal(size=300)})
+    latent = d["x"] + rng.normal(size=300)
+    d["share"] = np.clip(1 / (1 + np.exp(-latent)), 0.01, 0.99)
+    d["level"] = pd.cut(latent, [-np.inf, -0.5, 0.5, np.inf], labels=["a", "b", "c"])
+    beta = BetaModel.from_formula("share ~ x", d).fit(disp=0)
+    assert list(dp.tidy_estimates(beta)["term"]) == ["Intercept", "x"]
+    ordered = OrderedModel.from_formula("level ~ x", d, distr="logit").fit(
+        method="bfgs", disp=0)
+    assert list(dp.tidy_estimates(ordered)["term"]) == ["x"]
+
+
+def test_a_multinomial_result_is_refused_by_the_prediction_plots():
+    d = pd.DataFrame({"x": range(9), "y": [1, 2, 1, 0, 1, 2, 0, 1, 1]})
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = smf.mnlogit("y ~ x", d).fit(disp=0)
+    with pytest.raises(TypeError, match="need an OLS or GLM result, not one of MNLogit"):
+        dp.effects_plot(fit, "x")

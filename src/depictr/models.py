@@ -180,11 +180,15 @@ def _reference_position(reference_line, exponentiate: bool):
     return None if np.isnan(value) else value
 
 
-# Count models whose params end with the dispersion, which is no coefficient:
-# exp() of it is not a rate ratio.
+# Models whose params hold more than coefficients after the slopes. The
+# dispersion of a count model is one, and exp() of it is not a rate ratio.
 _DISPERSION_MODELS = {"negativebinomial", "negativebinomialp",
                       "generalizedpoisson", "zeroinflatednegativebinomialp",
                       "zeroinflatedgeneralizedpoisson"}
+
+
+# The precision of a beta model and the thresholds of an ordered one.
+_AUXILIARY_MODELS = {"betamodel", "orderedmodel"}
 
 
 def _tidy_from_results(model, conf_level: float) -> pd.DataFrame:
@@ -216,7 +220,11 @@ def _tidy_from_results(model, conf_level: float) -> pd.DataFrame:
         elif names is not None:
             names = names[:k_fe]
     inner = getattr(model, "model", None)
-    if type(inner).__name__.lower() in _DISPERSION_MODELS and names is not None:
+    kind = type(inner).__name__.lower()
+    if kind in _AUXILIARY_MODELS and names is not None:
+        slopes = inner.exog.shape[1]
+        estimate, ci, names = estimate[:slopes], ci[:slopes], names[:slopes]
+    if kind in _DISPERSION_MODELS and names is not None:
         # The geometric variant has no dispersion, so the rows are counted.
         slopes = inner.exog.shape[1] + getattr(inner, "k_inflate", 0)
         if len(estimate) == slopes + 1:

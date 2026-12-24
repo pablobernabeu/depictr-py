@@ -241,7 +241,8 @@ def frequentist_bayesian_plot(frequentist, bayesian, title=None):
             else _design_labels(frequentist, "times"))
     for side in (freq, bayes):
         side["label"] = _term_labels(side["term"], None, auto, "times")
-        _check_distinct(side["term"], side["label"])
+        _check_distinct(side["term"], side["label"],
+                        "leave one out or give it another name")
     known = dict(zip(freq["label"], freq["term"], strict=True))
     bayes["term"] = [known.get(label, term) for label, term
                      in zip(bayes["label"], bayes["term"], strict=True)]

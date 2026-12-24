@@ -44,14 +44,19 @@ def _is_constant(values) -> bool:
     """Whether a column is constant, or constant up to rounding error.
 
     The standard deviation is judged against the size of the values, so the
-    answer does not depend on the unit they are recorded in. The absolute floor
-    catches a column of rounding errors around zero, such as the difference of
-    two equal sums. A column with an infinite value is not constant. The R twin
-    applies the same rule.
+    answer does not depend on the unit they are recorded in. A column of nothing
+    but rounding errors, such as the difference of two equal sums, varies around
+    zero and is told by its grid: the errors are small multiples of one power of
+    two, which measurements in a tiny unit never are. A column with an infinite
+    value is not constant. The R twin applies the same rule.
     """
     v = values.dropna().to_numpy(dtype=float)
     if len(v) < 2:
         return True
     if not np.isfinite(v).all():
         return False
-    return bool(v.std(ddof=1) <= max(1e-12 * np.abs(v).max(), 1e-15))
+    top = np.abs(v).max()
+    if v.std(ddof=1) <= 1e-12 * top:
+        return True
+    steps = v / 2.0 ** (np.floor(np.log2(top)) - 16)
+    return bool(top < 1e-9 and (steps == np.round(steps)).all())

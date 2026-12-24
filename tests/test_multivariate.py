@@ -15,6 +15,7 @@ from matplotlib.text import Text
 from plotnine import coord_fixed, ggplot, theme
 from plotnine.exceptions import PlotnineWarning
 
+from depictr._checks import _is_constant
 from depictr.data import crop_yield, wellbeing_survey
 from depictr.multivariate import (
     _standardise,
@@ -499,3 +500,27 @@ def test_a_duration_is_not_a_numeric_column(plot):
     timed = frame.assign(stay=pd.to_timedelta(hours, unit="h"),
                          seen=pd.Timestamp("2026-01-01"))
     pd.testing.assert_frame_equal(plot(timed).data, plot(frame).data)
+
+
+def test_a_group_called_after_a_component_leaves_the_scores_alone():
+    cy = crop_yield()
+    cols = ["rainfall", "yield"]
+    scores = pca_plot(cy, cols=cols).data
+    cy["PC1"] = np.where(cy["yield"] > 5, "hi", "lo")
+    p = pca_plot(cy, cols=cols, group="PC1")
+    np.testing.assert_allclose(p.data["PC1_"], scores["PC1"])
+    np.testing.assert_allclose(p.data["PC2"], scores["PC2"])
+    assert set(p.data["PC1"]) == {"hi", "lo"}
+
+
+def test_a_column_of_rounding_errors_is_constant_and_one_in_a_tiny_unit_is_not():
+    cy = crop_yield()[["rainfall", "fertiliser", "yield"]]
+    shares = pca_plot(cy).labels.x
+    cy["diff"] = (cy["rainfall"] + cy["fertiliser"] + cy["yield"]) - (
+        cy["yield"] + cy["fertiliser"] + cy["rainfall"])
+    assert cy["diff"].abs().max() > 0
+    assert pca_plot(cy).labels.x == shares
+    # Magnetic fields in tesla.
+    tiny = pd.Series([1.31, -0.87, 2.04, 0.12]) * 1e-13
+    assert not _is_constant(tiny)
+    assert _is_constant(pd.Series([0.0, 0.0]))

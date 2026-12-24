@@ -32,7 +32,7 @@ from plotnine import (
 )
 
 from ._checks import _is_constant, _select_columns
-from ._groups import _prepare_group
+from ._groups import _free_name, _prepare_group
 from .palette import ACCENT, BRAND
 from .theme import scale_colour_depictr, scale_fill_depictr, theme_depictr
 
@@ -173,7 +173,9 @@ def pca_plot(data, cols=None, group=None, title=None):
     scores = pca.fit_transform(X)
     var = pca.explained_variance_ratio_ * 100
 
-    pts = pd.DataFrame({"PC1": scores[:, 0], "PC2": scores[:, 1]})
+    # The scores keep clear of a group column that is itself called PC1 or PC2.
+    first, second = (_free_name(name, [group]) for name in ("PC1", "PC2"))
+    pts = pd.DataFrame({first: scores[:, 0], second: scores[:, 1]})
     if group:
         # The complete-case rows by position, so a repeated index cannot
         # misalign the group. The levels follow the rule of the other grouped
@@ -204,11 +206,11 @@ def pca_plot(data, cols=None, group=None, title=None):
     })
 
     if group:
-        p = (ggplot(pts, aes("PC1", "PC2", color=group))
+        p = (ggplot(pts, aes(first, second, color=group))
              + geom_point(alpha=0.7, size=2)
              + scale_colour_depictr())
     else:
-        p = ggplot(pts, aes("PC1", "PC2")) + geom_point(alpha=0.6, size=2, color=BRAND)
+        p = ggplot(pts, aes(first, second)) + geom_point(alpha=0.6, size=2, color=BRAND)
 
     return (
         p

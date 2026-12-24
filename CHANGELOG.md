@@ -114,6 +114,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `calibration_plot()` and `influence_plot()` size their points in proportion
   to the number of cases and to Cook's distance. The smallest value was drawn
   with almost no area, so a bin of 29 cases nearly vanished beside one of 31.
+- `compare_models()` and `coefficient_plot()` refuse a term that appears twice
+  in one table, where the first drew both estimates on one row and the second
+  stopped with an error of pandas'.
+- `coefficient_plot()`, `compare_models()` and `tidy_estimates()` leave out the
+  precision of a `BetaModel` and the thresholds of an `OrderedModel`, where
+  they gave them as coefficients.
+- `effects_plot()` and `interaction_plot()` say that an `MNLogit` result cannot
+  be drawn, where they stopped with an internal error.
+- `pca_plot()` draws the scores when the `group` column is called `PC1` or
+  `PC2`, where it drew the group's codes on that axis.
 
 ## [0.4.0] - 2026-11-22
 

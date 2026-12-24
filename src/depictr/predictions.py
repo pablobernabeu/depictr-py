@@ -307,8 +307,11 @@ def _prediction_band(model, grid: pd.DataFrame, conf_level: float) -> pd.DataFra
     which is what a reader expects from a prediction plot. An offset or exposure
     is held at its mean (see ``_offset_arguments``).
     """
-    prediction = model.get_prediction(grid, **_offset_arguments(model, len(grid)))
-    summary = prediction.summary_frame(alpha=1 - conf_level)
+    # A model with a set of coefficients for each outcome predicts no grid.
+    summary = {}
+    if np.ndim(model.params) == 1:
+        prediction = model.get_prediction(grid, **_offset_arguments(model, len(grid)))
+        summary = prediction.summary_frame(alpha=1 - conf_level)
     if "mean" not in summary:
         raise TypeError(
             "The prediction plots need an OLS or GLM result, not one of "
