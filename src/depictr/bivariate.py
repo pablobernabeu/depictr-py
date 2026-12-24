@@ -21,7 +21,7 @@ from plotnine import (
     scale_fill_gradientn,
 )
 
-from ._groups import _group_scales, _prepare_group
+from ._groups import _free_name, _group_scales, _prepare_group
 from .palette import BRAND, depictr_palette
 from .tables import _duration_unit, _is_continuous
 from .theme import scale_fill_depictr, theme_depictr
@@ -106,7 +106,8 @@ def explore_bivariate(data, x, y, title=None):
     boxplots of their values across the categories. A boolean column counts as
     categorical, as a logical vector does in the R package. A duration is drawn
     as a number in the unit [`summary_table`][depictr.summary_table] reports it
-    in, named in the axis title, as in ``stay (days)``.
+    in, named in the axis title, as in ``stay (days)``. Rows with a missing
+    category are left out.
 
     Parameters
     ----------
@@ -137,6 +138,8 @@ def explore_bivariate(data, x, y, title=None):
     # category.
     x_num = _is_continuous(data[x]) and not is_bool_dtype(data[x])
     y_num = _is_continuous(data[y]) and not is_bool_dtype(data[y])
+    categories = [col for col, num in ((x, x_num), (y, y_num)) if not num]
+    data = data.dropna(subset=categories)
     data, axis_title = _durations_as_numbers(data, (x, y))
 
     if x_num and y_num:
@@ -150,8 +153,9 @@ def explore_bivariate(data, x, y, title=None):
         p = (
             ggplot(data, aes(x=cat, y=num, fill=cat))
             + geom_boxplot(alpha=0.7, outlier_alpha=0)
-            + geom_jitter(position=position_jitter(width=0.2), alpha=0.3,
-                          color="#4d4d4d", size=1)
+            # height=0 leaves each raw point at its value.
+            + geom_jitter(position=position_jitter(width=0.2, height=0),
+                          alpha=0.3, color="#4d4d4d", size=1)
             + scale_fill_depictr()
             + labs(x=cat, y=axis_title[num], title=title)
             + theme_depictr()
@@ -159,10 +163,10 @@ def explore_bivariate(data, x, y, title=None):
         return p
 
     # Two categoricals: a frequency tile of the joint distribution.
-    counts = (data.groupby([x, y], observed=True).size()
-              .rename("n").reset_index())
+    n = _free_name("n", [x, y])
+    counts = data.groupby([x, y], observed=True).size().rename(n).reset_index()
     return (
-        ggplot(counts, aes(x=x, y=y, fill="n"))
+        ggplot(counts, aes(x=x, y=y, fill=n))
         + geom_tile(color="white")
         + scale_fill_gradientn(colors=depictr_palette(7, kind="sequential"),
                                name="Count")

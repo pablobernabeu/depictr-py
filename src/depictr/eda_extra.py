@@ -160,6 +160,9 @@ def explore_pairs(data, cols=None, title=None):
         raise ValueError("explore_pairs needs at least two numeric columns.")
     cols = cols[:_MAX_PAIRS_COLS]
     n = len(cols)
+    # aes() reads a name such as 0 as the constant, so the names become text.
+    data = data[cols].rename(columns=str)
+    cols = list(data.columns)
 
     # Axis titles and tick labels belong only on the outer edge, so the inner
     # cells carry no repeated axes and the variable names sit on the left and

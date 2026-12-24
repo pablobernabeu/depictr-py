@@ -5,6 +5,32 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `dumbbell_plot()` draws each segment between its two points when the group is
+  numeric or boolean. The segments ran from 0 to 1. It also names, in a
+  warning, any category that it leaves out for having a value in only one
+  group.
+- `outlier_plot()` draws each outlier at its value, where the jitter moved it
+  by up to 0.4 units at every draw. `explore_bivariate()` and the upper panel
+  of `estimation_plot()` likewise jitter their raw points sideways only.
+- `missingness_map()` gives every record a row of its own. After `pd.concat()`,
+  records with one index label shared a row, which could hide missing cells. An
+  index with several levels and a column called `row` or `missing` no longer
+  stop it.
+- `correlation_heatmap()` drops a column that is constant up to rounding error,
+  which could show a correlation of -1.07, and takes the result of
+  `reset_index()` or `pivot()`.
+- `explore_pairs()` draws columns whose names are integers, as in a data frame
+  made from an array. Each panel showed a single dot.
+- `explore_categorical()`, `explore_bivariate()` and `group_comparison_plot()`
+  accept a column called `n`, `value`, `mean`, `std`, `count`, `lower` or
+  `upper`. `explore_categorical()` and `explore_bivariate()` leave out rows
+  with a missing category, as the R functions do, where they drew a bar or a
+  box labelled 'nan'.
+
 ## [0.4.0] - 2026-11-22
 
 ### Upgrading from 0.3.0

@@ -27,6 +27,17 @@ from .palette import NA_VALUE, depictr_palette
 _MAX_NUMERIC_GROUPS = 20
 
 
+def _free_name(name, taken):
+    """Return ``name``, with underscores added until no column in ``taken`` has it.
+
+    The computed columns of a plot stand beside the user's own, whose names can
+    be any, ``n`` and ``value`` included.
+    """
+    while name in taken:
+        name += "_"
+    return name
+
+
 def _whole_numbers(values):
     """Whether every value is a whole number that a 64-bit integer holds exactly."""
     v = values.to_numpy(dtype=float)

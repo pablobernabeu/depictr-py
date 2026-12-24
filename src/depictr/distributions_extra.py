@@ -26,12 +26,13 @@ from plotnine import (
     geom_segment,
     ggplot,
     labs,
+    position_jitter,
     stat_ecdf,
     theme,
 )
 
 from ._checks import _check_conf_level
-from ._groups import _group_scales, _prepare_group
+from ._groups import _free_name, _group_scales, _prepare_group
 from .palette import ACCENT, BRAND
 from .theme import (
     legend_inside as _legend_inside,
@@ -191,7 +192,8 @@ def dumbbell_plot(data, category, value, group, legend_inside=False, title=None)
         A two-level grouping column, whose levels are the two points. They are
         taken in a categorical's declared order, and otherwise sorted, as in
         the R package. The first level is the start of each segment, orders the
-        categories and takes the first colour of the palette.
+        categories and takes the first colour of the palette. A category with
+        a value in only one of the two groups is left out with a warning.
     legend_inside : bool
         When ``True``, place the two-group legend in the top-right of the panel
         rather than in a right-hand margin.
@@ -236,20 +238,42 @@ def dumbbell_plot(data, category, value, group, legend_inside=False, title=None)
     # already passed a summary), then widen so the two points share a row.
     cell = (data.groupby([category, group], observed=True)[value]
             .mean().reset_index())
-    wide = cell.pivot(index=category, columns=group, values=value)
-    wide = wide.dropna(subset=levels).reset_index()
+    # reindex() and not [levels], which takes a list of booleans for a mask.
+    wide = (cell.pivot(index=category, columns=group, values=value)
+            .reindex(columns=levels))
+    both = wide.notna().all(axis=1)
+    if not both.any():
+        raise ValueError("No category has a value in both groups.")
+    if not both.all():
+        warnings.warn(
+            "dumbbell_plot(): left out, with a value in only one group: "
+            f"{', '.join(str(c) for c in wide.index[~both])}.",
+            UserWarning,
+            stacklevel=2,
+        )
+    wide = wide[both]
+
+    # The two columns are named after the levels as text, since aes() reads a
+    # level such as 0 or True as a constant, and apart from the category's.
+    ends = []
+    for level in levels:
+        ends.append(_free_name(str(level), [category, *ends]))
+    wide.columns = ends
+    wide = wide.reset_index()
 
     # Order categories by the first level's value so the plot reads top to bottom.
-    order = list(wide.sort_values(levels[0])[category])
+    order = list(wide.sort_values(ends[0])[category])
     wide[category] = pd.Categorical(wide[category], categories=order, ordered=True)
 
-    long = wide.melt(id_vars=category, value_vars=levels,
-                     var_name=group, value_name=value)
+    long = pd.concat([
+        pd.DataFrame({category: wide[category], group: level, value: wide[end]})
+        for level, end in zip(levels, ends, strict=True)
+    ], ignore_index=True)
     long[group] = pd.Categorical(long[group], categories=levels)
 
     p = (
         ggplot(wide, aes(y=category))
-        + geom_segment(aes(x=levels[0], xend=levels[1],
+        + geom_segment(aes(x=ends[0], xend=ends[1],
                            yend=category), color="#9e9e9e", size=1.2)
         + geom_point(long, aes(x=value, y=category, color=group), size=3.5)
         + scale_colour_depictr()
@@ -306,8 +330,9 @@ def outlier_plot(data, x, title=None):
          + geom_boxplot(width=0.4, fill=BRAND, alpha=0.25, color=BRAND,
                         outlier_alpha=0))
     if len(flagged):
+        # Spread across the box only: height=0 leaves each point at its value.
         p = p + geom_point(flagged, aes(x="_y", y=x), color=ACCENT, size=2.5,
-                           position="jitter")
+                           position=position_jitter(width=0.06, height=0))
     n = len(outliers)
     sub = f"{n} outlier{'s' if n != 1 else ''} beyond 1.5 x IQR"
     return (
@@ -377,16 +402,18 @@ def group_comparison_plot(data, x, group, title=None, conf_level=0.95):
     # Rows missing x are not drawn, so they are left out before the groups are
     # formed, and a group without observations is no group at all.
     df, _, palette = _prepare_group(data[[x, group]].dropna(subset=[x]), group)
-    stats = (df.groupby(group, observed=True)[x]
-             .agg(["mean", "std", "count"]).reset_index())
-    se = stats["std"] / np.sqrt(stats["count"])
+    by_group = df.groupby(group, observed=True)[x]
+    count = by_group.count()
+    mean = by_group.mean()
+    se = by_group.std() / np.sqrt(count)
     # A single observation has no degrees of freedom: its standard deviation
     # and t quantile are NaN, so its bounds are NaN and only the mean is drawn.
-    df_t = (stats["count"] - 1).where(stats["count"] > 1)
-    tc = t_dist.ppf(1 - (1 - conf_level) / 2, df_t)
-    stats["lower"] = stats["mean"] - tc * se
-    stats["upper"] = stats["mean"] + tc * se
-    sparse = stats.loc[stats["count"] < 2, group]
+    tc = t_dist.ppf(1 - (1 - conf_level) / 2, (count - 1).where(count > 1))
+    mean_col, lower, upper = (_free_name(name, [group])
+                              for name in ("mean", "lower", "upper"))
+    stats = pd.DataFrame({mean_col: mean, lower: mean - tc * se,
+                          upper: mean + tc * se}).reset_index()
+    sparse = count.index[count < 2]
     if len(sparse):
         warnings.warn(
             "No confidence interval drawn for group(s) with n < 2: "
@@ -400,9 +427,9 @@ def group_comparison_plot(data, x, group, title=None, conf_level=0.95):
         + geom_jitter(aes(y=x), width=0.12, height=0, alpha=0.25, size=1.5)
         # na_rm: the NaN bounds of a single-observation group are dropped
         # quietly, since the warning above has already named the group.
-        + geom_errorbar(stats, aes(ymin="lower", ymax="upper"),
+        + geom_errorbar(stats, aes(ymin=lower, ymax=upper),
                         width=0.15, size=0.9, na_rm=True)
-        + geom_point(stats, aes(y="mean"), size=3.5)
+        + geom_point(stats, aes(y=mean_col), size=3.5)
         + _group_scales(palette, ("color",))
         + labs(x=group, y=x, title=title)
         + theme_depictr()
