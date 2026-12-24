@@ -105,6 +105,20 @@ def _in_time_order(series):
     return series
 
 
+def _x_values(series):
+    """The x-axis of a series: its dates, or else the observation numbers.
+
+    Dates in a time zone stay in it, as plotnine draws them. Local times
+    without their zone would repeat an hour when summer time ends.
+    """
+    idx = series.index
+    if isinstance(idx, pd.PeriodIndex):
+        return idx.to_timestamp()
+    if isinstance(idx, pd.DatetimeIndex):
+        return idx
+    return np.arange(len(series))
+
+
 def _as_complete_series(x):
     """Coerce to a Series, trim missing ends and refuse internal missing values.
 
@@ -404,11 +418,8 @@ def decompose_plot(x, period=None, model="additive", title=None):
         "Seasonal": result.seasonal,
         "Residual": result.resid,
     }
-    # A shared x-axis: the original index if it plots, else the position.
-    idx = series.index
-    x_vals = idx.to_timestamp() if isinstance(idx, pd.PeriodIndex) else idx
-    if not np.issubdtype(np.asarray(x_vals).dtype, np.datetime64):
-        x_vals = np.arange(len(series))
+    # The four panels share one x-axis.
+    x_vals = _x_values(series)
 
     order = list(pieces)
     long = pd.concat(
@@ -579,11 +590,7 @@ def timeseries_plot(x, rolling=None, title=None):
     >>> p = dp.timeseries_plot(series, rolling=12)
     """
     series = _in_time_order(_as_series(x))
-    idx = series.index
-    x_vals = idx.to_timestamp() if isinstance(idx, pd.PeriodIndex) else idx
-    if not np.issubdtype(np.asarray(x_vals).dtype, np.datetime64):
-        x_vals = np.arange(len(series))
-    df = pd.DataFrame({"x": x_vals, "value": series.to_numpy()})
+    df = pd.DataFrame({"x": _x_values(series), "value": series.to_numpy()})
 
     # plotnine keeps a missing value inside a line as a break in it, which is
     # how a gap should look. na_rm silences the warning about the missing values

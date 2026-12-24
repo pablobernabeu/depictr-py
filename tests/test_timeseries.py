@@ -654,6 +654,29 @@ def test_the_seasonal_plots_drop_observations_without_a_date():
     pd.testing.assert_frame_equal(p.data, ts.decompose_plot(series).data)
 
 
+def test_dates_in_a_time_zone_set_the_x_axis():
+    # numpy holds such dates as objects, which are dates all the same. The gap
+    # of five months keeps its width on the axis.
+    idx = pd.DatetimeIndex(["2022-01-01", "2022-01-02", "2022-06-01"],
+                           tz="Europe/Madrid")
+    p = ts.timeseries_plot(pd.Series([1.0, 2.0, 3.0], index=idx))
+    assert p.data["x"].tolist() == idx.tolist()
+    (line,), _ = _draw(p)
+    np.testing.assert_allclose(np.diff(line[:, 0]), [1, 150], atol=0.05)
+    # Hourly dates across the end of summer time stay one hour apart, where
+    # local times without their zone would give the hour from 02:00 twice.
+    hourly = pd.date_range("2022-10-29 22:00", periods=8, freq="h",
+                           tz="Europe/Madrid")
+    p = ts.timeseries_plot(pd.Series(np.arange(8.0), index=hourly))
+    (line,), _ = _draw(p)
+    np.testing.assert_allclose(np.diff(line[:, 0]), 1 / 24, atol=1e-6)
+    pytest.importorskip("statsmodels")
+    monthly = pd.Series(V, index=S.index.to_timestamp().tz_localize("UTC"))
+    p = ts.decompose_plot(monthly)
+    assert p.data["x"].tolist() == monthly.index.tolist() * 4
+    assert _builds(p)
+
+
 def test_several_columns_are_refused():
     # A frame with two columns was read row by row into one series (1, 100, 2,
     # 200 and so on), and timeseries_plot() dropped its index as well.
