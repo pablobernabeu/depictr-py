@@ -157,9 +157,8 @@ _SEASONAL_PERIODS = {
 }
 
 
-def _index_period(x):
-    """The seasonal period that the frequency of ``x``'s index implies, or None."""
-    idx = getattr(x, "index", None)
+def _index_freq(idx):
+    """The name of an index's frequency, stated or inferred by pandas, or None."""
     freq = getattr(idx, "freqstr", None)
     if not freq:
         # pandas 3.1 warns that inferred_freq will return an offset rather than
@@ -169,11 +168,60 @@ def _index_period(x):
             warnings.simplefilter("ignore")
             freq = getattr(idx, "inferred_freq", None)
         freq = getattr(freq, "freqstr", freq)
+    return freq
+
+
+def _index_period(x):
+    """The seasonal period that the frequency of ``x``'s index implies, or None."""
+    freq = _index_freq(getattr(x, "index", None))
     if not freq:
         return None
     # The anchor after the hyphen, as in "Q-DEC", names the month that ends or
     # starts the year and has no bearing on the length of the cycle.
     return _SEASONAL_PERIODS.get(freq.split("-")[0])
+
+
+# The calendar unit that one season of each of those periods covers: its name in
+# pandas and the word for it.
+_SEASON_UNITS = {12: ("M", "month"), 4: ("Q", "quarter"), 7: ("D", "day")}
+
+
+def _refuse_skipped_dates(series, period):
+    """Refuse dates that skip a season where the seasons are counted by row.
+
+    An absent row moves every later observation one season along, as dropping a
+    missing value inside the series does. The dates give it away when
+    ``period`` is 12, 4 or 7 and they usually advance by one month, quarter or
+    day but by more in places. Dates at a regular frequency skip nothing,
+    whatever their step: two-monthly dates leave out every other month, and
+    business days every weekend. For any other period, nothing says which dates
+    to expect, so the rows are taken to follow one another without a gap.
+    """
+    idx = series.index
+    if (period not in _SEASON_UNITS
+            or not isinstance(idx, (pd.DatetimeIndex, pd.PeriodIndex))):
+        return
+    unit, word = _SEASON_UNITS[period]
+    if isinstance(idx, pd.PeriodIndex):
+        regular = len(np.unique(np.diff(idx.asi8))) < 2
+        seasons = idx.asfreq(unit)
+    else:
+        idx = idx.tz_localize(None)
+        regular = _index_freq(idx) is not None
+        seasons = idx.to_period(unit)
+    steps = np.diff(seasons.asi8)
+    if regular or len(steps) == 0:
+        return
+    sizes, counts = np.unique(steps, return_counts=True)
+    if sizes[counts.argmax()] != 1 or sizes[-1] == 1:
+        return
+    long = steps > 1
+    raise ValueError(
+        f"`x` must not contain internal missing values, and its dates skip "
+        f"{(steps[long] - 1).sum()} {word}(s), the first of them "
+        f"{seasons[long.argmax()] + 1}; add the missing rows and impute their "
+        f"values before plotting."
+    )
 
 
 def _infer_period(x, period):
@@ -251,7 +299,8 @@ def _seasons(series, period):
     names them.
 
     Otherwise, as for a bare array, the seasons are counted from the first
-    observation and left unnamed (``None``).
+    observation and left unnamed (``None``). Dates that skip a season are
+    refused there, since the count would lose its place at the gap.
 
     A cycle starts wherever the season fails to advance, as in the R twin, so
     the cycles of a calendar break at the turn of the year (or of the week)
@@ -269,6 +318,7 @@ def _seasons(series, period):
         season = np.asarray(season, dtype=int)
         cycle = np.cumsum(np.r_[True, np.diff(season) <= 0])
         return season, cycle, names
+    _refuse_skipped_dates(series, period)
     n = len(series)
     return np.arange(n) % period + 1, np.arange(n) // period + 1, None
 
@@ -378,8 +428,9 @@ def decompose_plot(x, period=None, model="additive", title=None):
         Without such an index, the observation number is used. Missing values at
         either end are trimmed. An internal missing value is an error, since
         dropping it would shift every later observation and misalign the
-        components. A frame or 2-D array with one column is read as that
-        column, and one with several columns is refused.
+        components. So is a month, quarter or day that the dates skip when the
+        period is 12, 4 or 7. A frame or 2-D array with one column is read as
+        that column, and one with several columns is refused.
     period : int, optional
         Seasonal period. Inferred from a monthly, quarterly or daily index when
         omitted (12, 4 and 7 respectively, since a daily index is taken as
@@ -414,6 +465,7 @@ def decompose_plot(x, period=None, model="additive", title=None):
         raise ValueError("`model` must be 'additive' or 'multiplicative'.")
     series = _as_complete_series(_in_time_order(_as_series(x)))
     period = _infer_period(series, _whole_period(period, "Decomposition"))
+    _refuse_skipped_dates(series, period)
 
     result = seasonal_decompose(series.to_numpy(), model=model, period=period)
     pieces = {
@@ -476,8 +528,11 @@ def seasonal_plot(x, period=None, title=None):
         without a date are left out with a ``UserWarning``. Missing values at
         either end are trimmed. An internal missing value is an error, since
         dropping it would assign every later observation to the wrong position
-        in the period. A frame or 2-D array with one column is read as that
-        column, and one with several columns is refused.
+        in the period. So is a month, quarter or day that a datetime index
+        skips when the period is 12, 4 or 7. A period index keeps its frequency
+        across such a gap, so its positions still come from the calendar. A
+        frame or 2-D array with one column is read as that column, and one with
+        several columns is refused.
     period : int, optional
         Seasonal period. Inferred from a monthly, quarterly or daily index when
         omitted (12, 4 and 7 respectively, since a daily index is taken as

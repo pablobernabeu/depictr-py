@@ -670,6 +670,75 @@ def test_seasonal_plot_puts_a_dated_series_in_time_order():
                 ts.seasonal_plot(given, period=12).data, expected)
 
 
+def _refusal(count, word, first):
+    """The message that refuses dates which skip a season."""
+    return re.escape(
+        f"`x` must not contain internal missing values, and its dates skip "
+        f"{count} {word}(s), the first of them {first}; add the missing rows "
+        f"and impute their values before plotting.")
+
+
+def test_dates_that_skip_a_season_are_refused():
+    # An absent row closes up the gap as dropping a NaN there does: counted
+    # from the first observation, every later one lands in the wrong month,
+    # quarter or weekday.
+    pytest.importorskip("statsmodels")
+    for freq, period, word, first in (("MS", 12, "month", "2020-06"),
+                                      ("ME", 12, "month", "2020-06"),
+                                      ("QS", 4, "quarter", "2021Q2"),
+                                      ("D", 7, "day", "2020-01-06")):
+        idx = pd.date_range("2020-01-01", periods=36, freq=freq)
+        whole = pd.Series(np.arange(36.0), index=idx)
+        for zone in (None, "Europe/Madrid"):
+            gap = whole.drop(idx[5]).tz_localize(zone)
+            for plot in (ts.seasonal_plot, ts.decompose_plot):
+                with pytest.raises(ValueError, match=_refusal(1, word, first)):
+                    plot(gap, period=period)
+                with pytest.raises(ValueError, match=_refusal(3, word, first)):
+                    plot(whole.drop(idx[[5, 6, 20]]), period=period)
+
+
+def test_a_period_index_keeps_its_calendar_across_a_gap():
+    # Each value is the number of its own month. The seasonal plot reads the
+    # month from the index, so it has no count to lose. The decomposition reads
+    # the rows as consecutive whatever the index.
+    idx = pd.period_range("2020-01", periods=36, freq="M")
+    gap = pd.Series(idx.month.astype(float), index=idx).drop(idx[5])
+    data = ts.seasonal_plot(gap).data
+    assert (data["position"] == data["value"]).all()
+    pytest.importorskip("statsmodels")
+    with pytest.raises(ValueError, match=_refusal(1, "month", "2020-06")):
+        ts.decompose_plot(gap)
+    # So does the seasonal plot of dates whose frequency implies no period.
+    daily = gap.set_axis(gap.index.asfreq("D", how="start"))
+    with pytest.raises(ValueError, match=_refusal(1, "month", "2020-06")):
+        ts.seasonal_plot(daily, period=12)
+
+
+def test_only_dates_that_skip_a_season_are_refused():
+    # Regular dates skip nothing, whatever their step. Nor do several dates in
+    # one season, or a period that says nothing about which dates to expect.
+    pytest.importorskip("statsmodels")
+    months = pd.date_range("2020-01-01", periods=60, freq="MS")
+    weekdays = pd.date_range("2020-01-01", periods=60, freq="B")
+    cases = [(pd.date_range("2020-01-01", periods=60, freq=freq), period)
+             for freq in ("2MS", "B", "h", "min", "YS", "30D")
+             for period in (12, 4, 7)]
+    cases += [
+        (pd.period_range("2020-01", periods=60, freq="2M"), 12),
+        (months.to_period("M").asfreq("D", how="start"), 12),
+        (months[months.month != 8], 11),
+        (weekdays.delete([10, 30]), 5),
+        (pd.date_range("2020-01-01", periods=60, freq="W").delete(20), 12),
+        (pd.date_range("2020-01-01", periods=60, freq="D").delete(20), 12),
+    ]
+    for idx, period in cases:
+        series = pd.Series(np.arange(float(len(idx))), index=idx)
+        positions = ts.seasonal_plot(series, period=period).data["position"]
+        assert positions.tolist() == [i % period + 1 for i in range(len(idx))]
+        assert ts.decompose_plot(series, period=period).data["x"].nunique() == len(idx)
+
+
 def test_observations_without_a_date_are_dropped_with_a_warning():
     # Every dated value is 1, so an average other than 1 has taken in the
     # undated 100, which has no place in a window ordered by time.
