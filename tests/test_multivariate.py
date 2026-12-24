@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 from matplotlib.collections import LineCollection, PathCollection
 from matplotlib.colors import to_hex
+from matplotlib.text import Text
 from plotnine import coord_fixed, ggplot, theme
 from plotnine.exceptions import PlotnineWarning
 
@@ -173,6 +174,72 @@ def test_pca_plot_mistyped_group_names_the_column():
         KeyError, match=r"Column 'regoin' \(argument `group`\) not found in the data\."
     ):
         pca_plot(WB, cols=NUM, group="regoin")
+
+
+def _group_colours(p):
+    """The groups of a pca_plot() in legend order, and each point's colour."""
+    fig = p.draw(show=False)
+    try:
+        points = fig.axes[0].collections[0]
+        colours = [to_hex(c) for c in points.get_facecolor()]
+        levels = [t.get_text() for t in fig.findobj(Text)
+                  if t.get_text() in set(p.data.iloc[:, 2].dropna().astype(str))]
+    finally:
+        plt.close(fig)
+    return levels, colours
+
+
+def test_pca_plot_aligns_the_group_by_position():
+    # A frame made by pd.concat() repeats its index labels, and a row missing a
+    # value leaves the decomposition with its group.
+    pytest.importorskip("sklearn", reason="PCA delegates to scikit-learn")
+    frame = crop_yield()
+    frame.loc[3, "yield"] = np.nan
+    two = pd.concat([frame[:100].reset_index(drop=True),
+                     frame[100:].reset_index(drop=True)])
+    p = pca_plot(two, cols=["rainfall", "yield"], group="treatment")
+    assert p.data["treatment"].tolist() == frame["treatment"].drop(3).tolist()
+    assert _builds(p)
+
+
+def test_pca_plot_draws_a_numeric_code_as_a_group():
+    # The code is no variable of the decomposition unless `cols` names it.
+    # Codes held as floats, as a missing one leaves them, are labelled as whole
+    # numbers, and the point without one is drawn in grey.
+    pytest.importorskip("sklearn", reason="PCA delegates to scikit-learn")
+    frame = crop_yield()
+    plain = pca_plot(frame)
+    coded = frame.assign(block=[11, 12, 13, 14] * 50)
+    p = pca_plot(coded, group="block")
+    assert (p.labels.x, p.labels.y) == (plain.labels.x, plain.labels.y)
+    pd.testing.assert_frame_equal(p.layers[1]._data, plain.layers[1]._data)
+    levels, colours = _group_colours(p)
+    assert levels == ["11", "12", "13", "14"]
+    assert colours[:4] == list(depictr_palette(4))
+    named = pca_plot(coded, cols=["rainfall", "yield", "block"], group="block")
+    assert named.layers[2]._data["label"].tolist() == ["rainfall", "yield", "block"]
+    coded.loc[0, "block"] = np.nan
+    levels, colours = _group_colours(pca_plot(coded, group="block"))
+    assert levels == ["11", "12", "13", "14"]
+    assert len(colours) == len(frame)
+    assert colours[0] not in depictr_palette()
+    assert colours[1:4] == list(depictr_palette(4))[1:]
+
+
+def test_pca_plot_refuses_a_continuous_group():
+    pytest.importorskip("sklearn", reason="PCA delegates to scikit-learn")
+    with pytest.raises(ValueError, match="it looks continuous, not categorical"):
+        pca_plot(crop_yield(), group="yield")
+
+
+def test_pca_plot_keeps_the_declared_order_of_its_group():
+    pytest.importorskip("sklearn", reason="PCA delegates to scikit-learn")
+    frame = crop_yield()
+    dose = np.array(["low", "mid", "high"])[np.arange(len(frame)) % 3]
+    frame["dose"] = pd.Categorical(dose, categories=["none", "low", "mid", "high"])
+    levels, colours = _group_colours(pca_plot(frame, group="dose"))
+    assert levels == ["low", "mid", "high"]
+    assert colours[:3] == list(depictr_palette(3))
 
 
 def test_scree_plot():

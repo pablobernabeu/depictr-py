@@ -31,6 +31,7 @@ from plotnine import (
     scale_y_continuous,
 )
 
+from ._groups import _prepare_group
 from .palette import ACCENT, BRAND
 from .theme import scale_colour_depictr, scale_fill_depictr, theme_depictr
 
@@ -122,10 +123,13 @@ def pca_plot(data, cols=None, group=None, title=None):
     data : pandas.DataFrame
         The data.
     cols : list of str, optional
-        Numeric columns to decompose. Defaults to all numeric columns.
+        Numeric columns to decompose. Defaults to all numeric columns but
+        ``group``.
     group : str, optional
-        A column mapped to the colour of the observation points. Left out of
-        the decomposition, which uses only the numeric ``cols``.
+        A column mapped to the colour of the observation points. It enters the
+        decomposition only when ``cols`` names it. A numeric code is a group
+        like any other, and a categorical keeps the order of its categories in
+        the legend and the palette.
     title : str, optional
         Plot title.
 
@@ -137,6 +141,9 @@ def pca_plot(data, cols=None, group=None, title=None):
     ------
     KeyError
         If ``group`` is not a column of ``data``.
+    ValueError
+        If ``group`` is numeric with more than 20 distinct values, which looks
+        continuous.
 
     Notes
     -----
@@ -166,7 +173,9 @@ def pca_plot(data, cols=None, group=None, title=None):
         # The wording of the R twin, which names the argument as well.
         raise KeyError(f"Column {group!r} (argument `group`) not found in the data.")
 
-    num = _numeric_frame(data, cols)
+    # A numeric group is a code, not one of the variables to decompose.
+    candidates = data.drop(columns=group) if group and cols is None else data
+    num = _numeric_frame(candidates, cols)
     X = _standardise(num)
     pca = PCA(n_components=2)
     scores = pca.fit_transform(X)
@@ -174,8 +183,14 @@ def pca_plot(data, cols=None, group=None, title=None):
 
     pts = pd.DataFrame({"PC1": scores[:, 0], "PC2": scores[:, 1]})
     if group:
-        # Align the kept-aside group to the complete-case rows used above.
-        pts[group] = data.loc[num.index, group].to_numpy()
+        # The complete-case rows by position, so a repeated index cannot
+        # misalign the group. The levels follow the rule of the other grouped
+        # plots. A point whose group is missing is drawn in grey, since it is
+        # part of the decomposition.
+        kept = data[num.columns].notna().all(axis=1).to_numpy()
+        codes = data[[group]].iloc[kept]
+        _, levels, _ = _prepare_group(codes.dropna(), group)
+        pts[group] = pd.Categorical(codes[group], categories=levels)
 
     # One factor for both axes, so that each arrow points along its loading. A
     # factor per axis stretches the arrows unevenly and bends every direction.
