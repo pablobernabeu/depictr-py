@@ -39,6 +39,7 @@ from plotnine import (
 )
 
 from ._checks import _check_conf_level
+from ._groups import _whole_numbers
 from .compose import arrange_plots
 from .palette import depictr_brand
 from .tables import _levels
@@ -116,7 +117,10 @@ def estimation_plot(data, y, group, reference=None, conf_level=0.95,
         The reference (control) group the others are compared with. Defaults to
         the first level of ``group`` among those observed: a categorical's first
         category in its declared order, otherwise the first value in sorted
-        order, with numbers sorted by value as R's ``factor()`` sorts them. The
+        order, with numbers sorted by value as R's ``factor()`` sorts them. Text
+        is sorted by code point, capitals first, where R sorts it by the
+        locale, so with levels such as ``control`` and ``Drug`` the two
+        packages can take different references. The
         bundled datasets' groups are categoricals in the R package's level order,
         so their default reference is R's. depictr 0.3.0 took the group of the
         first row instead, so the order of the rows decided the sign of every
@@ -189,6 +193,10 @@ def estimation_plot(data, y, group, reference=None, conf_level=0.95,
     # sorted by value, as R's factor() sorts them. _levels() sorts them as
     # text, which would put a group of 10 before a group of 5.
     if pd.api.types.is_numeric_dtype(d[group]):
+        # Codes stored as floats, as a missing value leaves them, are labelled
+        # as whole numbers.
+        if pd.api.types.is_float_dtype(d[group]) and _whole_numbers(d[group]):
+            d[group] = d[group].astype("int64")
         levels = sorted(d[group].unique())
     else:
         observed = set(d[group])
@@ -296,10 +304,9 @@ def estimation_plot(data, y, group, reference=None, conf_level=0.95,
     summ_df = pd.DataFrame(summ)
     summ_df["group"] = pd.Categorical(summ_df["group"], categories=groups, ordered=True)
 
-    # plotnine reads a seed of 0 as no seed, and from an integer seed it draws
-    # the same numbers for the horizontal and the vertical jitter. A RandomState
-    # avoids both. plotnine copies it before each draw, so the figure jitters
-    # the same way every time it is drawn.
+    # plotnine reads a seed of 0 as no seed, which a RandomState avoids. plotnine
+    # copies it before each draw, so the figure jitters the same way every time
+    # it is drawn.
     jitter_state = (None if seed is None
                     else np.random.RandomState(np.random.MT19937(seed)))
     # The raw data's groups as a categorical in the columns' order, as R makes
@@ -308,8 +315,9 @@ def estimation_plot(data, y, group, reference=None, conf_level=0.95,
     raw = d.assign(**{group: pd.Categorical(d[group], categories=groups)})
     top = (
         ggplot(summ_df, aes(x="group", y="mean"))
-        + geom_jitter(aes(x=group, y=y), data=raw, width=0.12, alpha=0.25,
-                      color=brand, size=0.9, inherit_aes=False,
+        # height=0 leaves each raw point at its value.
+        + geom_jitter(aes(x=group, y=y), data=raw, width=0.12, height=0,
+                      alpha=0.25, color=brand, size=0.9, inherit_aes=False,
                       random_state=jitter_state)
         + geom_errorbar(aes(ymin="lo", ymax="hi"), width=0.12, color=brand,
                         size=0.8, na_rm=True)

@@ -296,7 +296,7 @@ def test_estimation_numeric_groups_follow_the_r_twin():
     assert [t.get_text() for t in bottom_ax.get_xticklabels()] == ["", "10", "20"]
     # Each raw observation is drawn within the jitter of its own group's column.
     # A numeric group's data used to be drawn at their values on a continuous
-    # axis. The vertical jitter is under 0.5, so rounding recovers each value.
+    # axis. The jitter is horizontal only, so each point sits at its value.
     columns = _columns(top_ax)
     group_of = dict(zip(df["y"], df["g"], strict=True))
     raw = max((c for c in top_ax.collections if isinstance(c, PathCollection)),
@@ -305,7 +305,7 @@ def test_estimation_numeric_groups_follow_the_r_twin():
     for x, y in raw.get_offsets():
         place = (x - lo) / (hi - lo)
         nearest = min(columns, key=lambda g, place=place: abs(columns[g] - place))
-        assert nearest == str(group_of[round(y)])
+        assert nearest == str(group_of[y])
         assert abs(columns[nearest] - place) < 0.13 / (hi - lo)
 
 

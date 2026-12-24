@@ -261,7 +261,14 @@ Among the exploratory plots, `explore_pairs` draws a scatter plot in both
 triangles of its matrix, where the R function prints the correlations above the
 diagonal. It also keeps the first five columns without a warning, where the R
 function stops with an error when given more than `max_cols` columns, eight by
-default.
+default. `missingness_map` counts its records upwards from the bottom, where the
+R function puts the first record at the top.
+
+Text groups are sorted by code point, capitals first, where R sorts them by the
+locale. With levels such as `control` and `Drug`, the packages order the groups
+differently, and `estimation_plot` takes a different reference by default, so
+its differences change sign. A categorical, or `reference`, settles the order in
+both.
 
 Among the model-estimate plots, `posterior_plot` draws each posterior as its
 median with 66% and 95% intervals, the R function's default widths. It draws no

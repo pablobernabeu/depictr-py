@@ -30,6 +30,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `upper`. `explore_categorical()` and `explore_bivariate()` leave out rows
   with a missing category, as the R functions do, where they drew a bar or a
   box labelled 'nan'.
+- `summary_table()` counts the levels of a boolean column, as the R function
+  does, where it gave a mean and a standard deviation.
+- `summary_table()` keeps the name of a variable called `N`, and keeps the
+  column of a group level called `Overall`, `variable` or `statistic` apart
+  from the table's own.
+- `summary_table()` orders numeric groups by value, not as text, and labels
+  them as whole numbers when a missing value has made them floats.
+  `estimation_plot()` labels them in the same way.
 
 ## [0.4.0] - 2026-11-22
 
