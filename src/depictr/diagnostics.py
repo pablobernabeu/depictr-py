@@ -31,11 +31,10 @@ from plotnine import (
     geom_ribbon,
     ggplot,
     labs,
-    scale_size_area,
 )
 
 from .palette import BRAND
-from .theme import theme_depictr
+from .theme import _scale_area, theme_depictr
 
 
 def _require_statsmodels():
@@ -55,6 +54,28 @@ def _is_fitted_model(obj) -> bool:
     return hasattr(obj, "get_influence") and hasattr(obj, "model")
 
 
+def _influence(model):
+    """The influence measures of a fit, as R computes them.
+
+    The leverages of a GLM are the diagonal of the hat matrix at the working
+    weights of the fit, which R's ``hatvalues()`` returns. statsmodels takes the
+    observed information instead unless told otherwise, and the two differ
+    under a link that is not canonical.
+    """
+    if _is_glm(model):
+        return model.get_influence(observed=False)
+    return model.get_influence()
+
+
+def _rows_in_fit(model) -> np.ndarray:
+    """Which rows take part in a fit: all but those with a weight of zero."""
+    keep = np.ones(len(model.model.endog), dtype=bool)
+    if _is_glm(model):
+        for name in ("var_weights", "freq_weights"):
+            keep &= np.asarray(getattr(model.model, name), dtype=float) != 0
+    return keep
+
+
 def _studentised_residuals(model) -> np.ndarray:
     """Studentised residuals, whichever name the influence object uses.
 
@@ -62,7 +83,7 @@ def _studentised_residuals(model) -> np.ndarray:
     Both are the residual divided by its estimated standard deviation, so a value
     is roughly on a standard-normal scale.
     """
-    infl = model.get_influence()
+    infl = _influence(model)
     for name in ("resid_studentized_internal", "resid_studentized"):
         if hasattr(infl, name):
             return np.asarray(getattr(infl, name))
@@ -164,7 +185,9 @@ def _quantile_residuals(model, seed=None):
     The supported families are those of the R twin's ``quantile_residuals()``:
     binomial (including Logit and Probit fits), Poisson, Gaussian and Gamma.
     For any other model, the deviance residuals come back, flagged, so that a
-    caller can label them as such.
+    caller can label them as such. So they do for a binomial fit whose weights
+    are not whole numbers, such as inverse-probability weights, since the
+    binomial distribution needs a whole number of trials.
 
     Parameters
     ----------
@@ -205,14 +228,17 @@ def _quantile_residuals(model, seed=None):
         weights = np.asarray(model.model.var_weights, dtype=float)
         trials = np.asarray(getattr(model.model, "n_trials", 1.0), dtype=float)
     else:
-        return _raw_residuals(model)[0], False
+        return _deviance_stand_ins(model), False
+    # A proportion over its trials, or a 0/1 outcome over one trial.
+    size = trials * weights
+    if (isinstance(family, families.Binomial)
+            and np.any(np.abs(size - np.round(size)) > 1e-7)):
+        return _deviance_stand_ins(model), False
     y = np.asarray(model.model.endog, dtype=float)
     rng = np.random.default_rng(seed)
 
     with np.errstate(divide="ignore", invalid="ignore"):
         if isinstance(family, families.Binomial):
-            # A proportion over its trials, or a 0/1 outcome over one trial.
-            size = trials * weights
             counts = np.round(y * size)
             below = stats.binom.cdf(counts - 1, size, mu)
             at = stats.binom.cdf(counts, size, mu)
@@ -229,8 +255,15 @@ def _quantile_residuals(model, seed=None):
 
     eps = np.finfo(float).eps
     resid = stats.norm.ppf(np.clip(u, eps, 1 - eps))
-    resid[weights == 0] = np.nan
+    resid[~_rows_in_fit(model)] = np.nan
     return resid, True
+
+
+def _deviance_stand_ins(model) -> np.ndarray:
+    """The deviance residuals, with NaN for the rows that take no part in the fit."""
+    resid = np.array(_raw_residuals(model)[0], dtype=float)
+    resid[~_rows_in_fit(model)] = np.nan
+    return resid
 
 
 def qq_plot(model, title=None):
@@ -255,7 +288,8 @@ def qq_plot(model, title=None):
     model : statsmodels results object or array-like
         A fitted OLS or GLM result, from which the internally studentised residuals
         are read (the raw residuals if studentised ones are not available), or a
-        1-D array of residuals to plot directly.
+        1-D array of residuals to plot directly. Missing and infinite values are
+        left out, and so are the rows of a GLM with a weight of zero.
     title : str, optional
         Plot title.
 
@@ -280,9 +314,12 @@ def qq_plot(model, title=None):
     from scipy import stats
 
     if _is_fitted_model(model):
-        resid = _studentised_residuals(model)
+        resid = _studentised_residuals(model)[_rows_in_fit(model)]
     else:
         resid = np.asarray(model, dtype=float).ravel()
+    resid = resid[np.isfinite(resid)]
+    if not len(resid):
+        raise ValueError("There are no finite residuals to plot.")
 
     # probplot returns the theoretical (osm) and ordered sample (osr) quantiles.
     theoretical, ordered = stats.probplot(resid, dist="norm", fit=False)
@@ -312,7 +349,9 @@ def influence_plot(model, title=None):
     change if the point were dropped (Cook, 1977). Points to the right have high
     leverage (an unusual combination of predictor values), points far above or
     below zero are poorly fitted and large bubbles combine both into influence
-    on the fit.
+    on the fit. The leverage of a GLM is taken at the working weights of the
+    fit, as R's ``hatvalues()`` takes it. A row with a weight of zero takes no
+    part in the fit and is left out.
 
     Parameters
     ----------
@@ -343,17 +382,17 @@ def influence_plot(model, title=None):
     if not _is_fitted_model(model):
         raise TypeError("influence_plot needs a fitted statsmodels result.")
 
-    infl = model.get_influence()
+    infl = _influence(model)
     df = pd.DataFrame({
         "leverage": np.asarray(infl.hat_matrix_diag),
         "studentised": _studentised_residuals(model),
         "cooks": np.asarray(infl.cooks_distance[0]),
-    })
+    })[_rows_in_fit(model)]
     return (
         ggplot(df, aes("leverage", "studentised", size="cooks"))
         + geom_hline(yintercept=0, linetype="dashed", color="#9e9e9e")
         + geom_point(color=BRAND, alpha=0.5)
-        + scale_size_area(max_size=10, name="Cook's distance")
+        + _scale_area(name="Cook's distance", max_size=10)
         + labs(x="Leverage (hat value)", y="Studentised residual", title=title)
         + theme_depictr()
     )

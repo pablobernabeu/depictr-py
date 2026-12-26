@@ -408,13 +408,23 @@ def _term_labels(terms, labels, auto: dict, interaction: str) -> list[str]:
     ]
 
 
-def _check_distinct(terms, labels) -> None:
-    """Refuse two terms drawn under one label, which would share one row."""
+def _check_distinct(terms, labels, advice: str = "rename one with `labels`") -> None:
+    """Refuse two coefficients that would be drawn on one row: two terms under
+    one label, or a term that appears twice in one table.
+
+    ``advice`` says how to tell two such terms apart, for a plot without a
+    ``labels`` argument.
+    """
     seen = {}
     for term, label in zip(terms, labels, strict=True):
-        if label in seen and seen[label] != term:
+        if label not in seen:
+            seen[label] = term
+        elif seen[label] != term:
             raise ValueError(
-                f"Terms {seen[label]} and {term} share the label {label!r}; "
-                "rename one with `labels`."
+                f"Terms {seen[label]} and {term} share the label {label!r}; {advice}."
             )
-        seen.setdefault(label, term)
+        else:
+            raise ValueError(
+                f"The term {term} appears more than once, so its rows could not be "
+                "told apart. Give each row a term of its own."
+            )

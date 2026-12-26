@@ -358,6 +358,29 @@ def test_a_period_below_two_is_refused():
             ts.seasonal_plot(np.arange(24.0), period=period)
 
 
+def test_decompose_plot_reads_its_period_as_seasonal_plot_does():
+    # The series repeats itself exactly every twelve observations. A period a
+    # rounding error below 12 is 12, and leaves no residual, where one of 11
+    # would leave up to 7.42.
+    pytest.importorskip("statsmodels")
+    values = np.tile(np.arange(12.0), 6)
+    expected = ts.decompose_plot(values, period=12)
+    assert _residual(expected) < 1e-12
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        p = ts.decompose_plot(values, period=11.999999)
+    pd.testing.assert_frame_equal(p.data, expected.data)
+    message = "Period 12.5 is not a whole number; using 12 seasons per cycle."
+    with pytest.warns(UserWarning, match=re.escape(message)) as caught:
+        p = ts.decompose_plot(values, period=12.5)
+    assert caught[0].filename == __file__
+    pd.testing.assert_frame_equal(p.data, expected.data)
+    for period in (1, 1.5, 0, -12):
+        with pytest.raises(ValueError, match=re.escape(
+                "Decomposition needs a seasonal series (period >= 2).")):
+            ts.decompose_plot(values, period=period)
+
+
 def test_annual_index_is_not_a_seasonal_period():
     # An annual index once mapped to period 1, which is not a seasonal period:
     # seasonal_plot drew one point per "cycle" and neither function complained.
@@ -571,6 +594,221 @@ def test_an_even_window_longer_than_the_series_draws_nothing():
     roll = _overlay(ts.timeseries_plot(pd.Series([1.0, 2.0, 3.0, 4.0]), rolling=4))
     assert len(roll) == 4
     assert np.isnan(roll).all()
+
+
+def test_a_window_that_is_not_a_whole_number_from_one_is_refused():
+    # Truncated, 3.9 would draw a 3-point average and 0.5 an overlay without a
+    # value. The messages are the R twin's.
+    for rolling, message in (
+        (3.9, "`rolling` must be a whole number (got 3.9)."),
+        (1.2, "`rolling` must be a whole number (got 1.2)."),
+        (0.5, "`rolling` must be a positive integer."),
+        (-3, "`rolling` must be a positive integer."),
+        (np.nan, "`rolling` must be a single positive integer."),
+        (np.inf, "`rolling` must be a single positive integer."),
+        (True, "`rolling` must be a single positive integer."),
+        ("12", "`rolling` must be a single positive integer."),
+    ):
+        with pytest.raises(ValueError, match=re.escape(message)):
+            ts.timeseries_plot(V, rolling=rolling)
+    # A whole number counts whatever type holds it, rounding error included.
+    expected = _overlay(ts.timeseries_plot(V, rolling=12))
+    for rolling in (12.0, np.int64(12), np.float32(12), 0.1 * 3 * 40):
+        np.testing.assert_array_equal(
+            _overlay(ts.timeseries_plot(V, rolling=rolling)), expected)
+    # None and 0 ask for the raw line only.
+    for rolling in (None, 0):
+        assert len(ts.timeseries_plot(V, rolling=rolling).layers) == 1
+
+
+def _residual(p):
+    """The largest absolute residual a decompose_plot() figure draws."""
+    data = p.data
+    return data.loc[data["component"] == "Residual", "value"].abs().max()
+
+
+def test_a_shuffled_dated_series_is_averaged_in_time_order():
+    # geom_line sorts the raw line by date whatever the order of the rows, so
+    # an average over rows that happen to be adjacent would contradict the line
+    # beside it. The R twin orders by time before averaging too.
+    ordered = pd.Series(np.arange(24.0),
+                        index=pd.date_range("2022-01-01", periods=24, freq="MS"))
+    for series in (ordered, ordered.to_period("M")):
+        p = ts.timeseries_plot(series.sample(frac=1, random_state=1), rolling=3)
+        assert p.data["x"].tolist() == ordered.index.tolist()
+        np.testing.assert_array_equal(
+            _overlay(p), ordered.rolling(3, center=True).mean())
+    # A plain integer index is not read, so the rows keep the order given.
+    integers = pd.Series([3.0, 1.0, 2.0], index=[2, 0, 1])
+    assert ts.timeseries_plot(integers).data["value"].tolist() == [3.0, 1.0, 2.0]
+
+
+def test_a_shuffled_dated_series_is_decomposed_in_time_order():
+    # A series that repeats itself exactly every twelve months leaves no
+    # residual once its rows are in order.
+    pytest.importorskip("statsmodels")
+    series = pd.Series(np.tile(np.arange(12.0), 4),
+                       index=pd.date_range("2020-01-01", periods=48, freq="MS"))
+    p = ts.decompose_plot(series.sample(frac=1, random_state=1), period=12)
+    assert _residual(p) < 1e-12
+    pd.testing.assert_frame_equal(p.data, ts.decompose_plot(series).data)
+
+
+def test_seasonal_plot_puts_a_dated_series_in_time_order():
+    # Each value is the number of its own month, so a value away from its
+    # position shows an observation in the wrong month. Newest first, the month
+    # goes down from row to row, and pandas infers the frequency "-1MS", which
+    # implies no period.
+    idx = pd.date_range("2020-01-01", periods=36, freq="MS")
+    series = pd.Series(idx.month.astype(float), index=idx)
+    for ordered in (series, series.to_period("M")):
+        expected = ts.seasonal_plot(ordered).data
+        assert (expected["position"] == expected["value"]).all()
+        for given in (ordered[::-1], ordered.sample(frac=1, random_state=1)):
+            pd.testing.assert_frame_equal(ts.seasonal_plot(given).data, expected)
+            pd.testing.assert_frame_equal(
+                ts.seasonal_plot(given, period=12).data, expected)
+
+
+def _refusal(count, word, first):
+    """The message that refuses dates which skip a season."""
+    return re.escape(
+        f"`x` must not contain internal missing values, and its dates skip "
+        f"{count} {word}(s), the first of them {first}; add the missing rows "
+        f"and impute their values before plotting.")
+
+
+def test_dates_that_skip_a_season_are_refused():
+    # An absent row closes up the gap as dropping a NaN there does: counted
+    # from the first observation, every later one lands in the wrong month,
+    # quarter or weekday.
+    pytest.importorskip("statsmodels")
+    for freq, period, word, first in (("MS", 12, "month", "2020-06"),
+                                      ("ME", 12, "month", "2020-06"),
+                                      ("QS", 4, "quarter", "2021Q2"),
+                                      ("D", 7, "day", "2020-01-06")):
+        idx = pd.date_range("2020-01-01", periods=36, freq=freq)
+        whole = pd.Series(np.arange(36.0), index=idx)
+        for zone in (None, "Europe/Madrid"):
+            gap = whole.drop(idx[5]).tz_localize(zone)
+            for plot in (ts.seasonal_plot, ts.decompose_plot):
+                with pytest.raises(ValueError, match=_refusal(1, word, first)):
+                    plot(gap, period=period)
+                with pytest.raises(ValueError, match=_refusal(3, word, first)):
+                    plot(whole.drop(idx[[5, 6, 20]]), period=period)
+
+
+def test_a_period_index_keeps_its_calendar_across_a_gap():
+    # Each value is the number of its own month. The seasonal plot reads the
+    # month from the index, so it has no count to lose. The decomposition reads
+    # the rows as consecutive whatever the index.
+    idx = pd.period_range("2020-01", periods=36, freq="M")
+    gap = pd.Series(idx.month.astype(float), index=idx).drop(idx[5])
+    data = ts.seasonal_plot(gap).data
+    assert (data["position"] == data["value"]).all()
+    pytest.importorskip("statsmodels")
+    with pytest.raises(ValueError, match=_refusal(1, "month", "2020-06")):
+        ts.decompose_plot(gap)
+    # So does the seasonal plot of dates whose frequency implies no period.
+    daily = gap.set_axis(gap.index.asfreq("D", how="start"))
+    with pytest.raises(ValueError, match=_refusal(1, "month", "2020-06")):
+        ts.seasonal_plot(daily, period=12)
+
+
+def test_only_dates_that_skip_a_season_are_refused():
+    # Regular dates skip nothing, whatever their step. Nor do several dates in
+    # one season, or a period that says nothing about which dates to expect.
+    pytest.importorskip("statsmodels")
+    months = pd.date_range("2020-01-01", periods=60, freq="MS")
+    weekdays = pd.date_range("2020-01-01", periods=60, freq="B")
+    cases = [(pd.date_range("2020-01-01", periods=60, freq=freq), period)
+             for freq in ("2MS", "B", "h", "min", "YS", "30D")
+             for period in (12, 4, 7)]
+    cases += [
+        (pd.period_range("2020-01", periods=60, freq="2M"), 12),
+        (months.to_period("M").asfreq("D", how="start"), 12),
+        (months[months.month != 8], 11),
+        (weekdays.delete([10, 30]), 5),
+        (pd.date_range("2020-01-01", periods=60, freq="W").delete(20), 12),
+        (pd.date_range("2020-01-01", periods=60, freq="D").delete(20), 12),
+    ]
+    for idx, period in cases:
+        series = pd.Series(np.arange(float(len(idx))), index=idx)
+        positions = ts.seasonal_plot(series, period=period).data["position"]
+        assert positions.tolist() == [i % period + 1 for i in range(len(idx))]
+        assert ts.decompose_plot(series, period=period).data["x"].nunique() == len(idx)
+
+
+def test_observations_without_a_date_are_dropped_with_a_warning():
+    # Every dated value is 1, so an average other than 1 has taken in the
+    # undated 100, which has no place in a window ordered by time.
+    dates = pd.date_range("2022-01-01", periods=6, freq="D")
+    message = re.escape("1 observation(s) with a missing time were dropped.")
+    for at in (6, 3):
+        idx = pd.DatetimeIndex([*dates[:at], pd.NaT, *dates[at:]])
+        series = pd.Series(np.where(idx.isna(), 100.0, 1.0), index=idx)
+        for given in (series, series.to_period("D")):
+            with pytest.warns(UserWarning, match=message) as caught:
+                p = ts.timeseries_plot(given, rolling=3)
+            # The warning points at the line that called the plot.
+            assert caught[0].filename == __file__
+            assert p.data["x"].tolist() == dates.tolist()
+            np.testing.assert_array_equal(
+                _overlay(p), [np.nan, 1, 1, 1, 1, np.nan])
+
+
+def test_a_series_without_any_date_is_refused():
+    undated = pd.Series([1.0, 2.0], index=pd.DatetimeIndex([pd.NaT, pd.NaT]))
+    message = re.escape("The index of `x` is missing for every observation.")
+    with pytest.raises(ValueError, match=message):
+        ts.timeseries_plot(undated)
+    with pytest.raises(ValueError, match=message):
+        ts.seasonal_plot(undated, period=12)
+
+
+def test_the_seasonal_plots_drop_observations_without_a_date():
+    # Kept, the undated row would count as a month of its own.
+    idx = pd.date_range("2020-01-01", periods=36, freq="MS")
+    series = pd.Series(np.tile(np.arange(12.0), 3), index=idx)
+    undated = pd.concat([series[:5], pd.Series([99.0], index=[pd.NaT]), series[5:]])
+    with pytest.warns(UserWarning, match="with a missing time were dropped"):
+        p = ts.seasonal_plot(undated)
+    pd.testing.assert_frame_equal(p.data, ts.seasonal_plot(series).data)
+    pytest.importorskip("statsmodels")
+    with pytest.warns(UserWarning, match="with a missing time were dropped"):
+        p = ts.decompose_plot(undated, period=12)
+    pd.testing.assert_frame_equal(p.data, ts.decompose_plot(series).data)
+
+
+def test_dates_in_a_time_zone_set_the_x_axis():
+    # numpy holds such dates as objects, which are dates all the same. The gap
+    # of five months keeps its width on the axis.
+    idx = pd.DatetimeIndex(["2022-01-01", "2022-01-02", "2022-06-01"],
+                           tz="Europe/Madrid")
+    p = ts.timeseries_plot(pd.Series([1.0, 2.0, 3.0], index=idx))
+    assert p.data["x"].tolist() == idx.tz_localize(None).tolist()
+    (line,), _ = _draw(p)
+    np.testing.assert_array_equal(np.diff(line[:, 0]), [1, 150])
+    # A year's tick is at 1 January of the local calendar. The tick that
+    # plotnine gives dates in this zone can fall an hour earlier.
+    years = pd.date_range("2018-01-01", periods=72, freq="MS", tz="Europe/Madrid")
+    fig = ts.timeseries_plot(pd.Series(np.arange(72.0), index=years)).draw(show=False)
+    labels = [t.get_text() for t in fig.axes[0].get_xticklabels()]
+    plt.close(fig)
+    assert labels[0] == "2018-01-01"
+    assert {label[4:] for label in labels} == {"-01-01"}
+    # Hourly dates across the end of summer time stay one hour apart, where
+    # local times without their zone would give the hour from 02:00 twice.
+    hourly = pd.date_range("2022-10-29 22:00", periods=8, freq="h",
+                           tz="Europe/Madrid")
+    p = ts.timeseries_plot(pd.Series(np.arange(8.0), index=hourly))
+    assert p.data["x"].tolist() == hourly.tolist()
+    (line,), _ = _draw(p)
+    np.testing.assert_allclose(np.diff(line[:, 0]), 1 / 24, atol=1e-6)
+    pytest.importorskip("statsmodels")
+    monthly = pd.Series(V, index=S.index.to_timestamp().tz_localize("UTC"))
+    pd.testing.assert_frame_equal(ts.decompose_plot(monthly).data,
+                                  ts.decompose_plot(S).data)
 
 
 def test_several_columns_are_refused():

@@ -27,11 +27,32 @@ from .palette import NA_VALUE, depictr_palette
 _MAX_NUMERIC_GROUPS = 20
 
 
+def _free_name(name, taken):
+    """Return ``name``, with underscores added until no column in ``taken`` has it.
+
+    The computed columns of a plot stand beside the user's own, whose names can
+    be any, ``n`` and ``value`` included.
+    """
+    while name in taken:
+        name += "_"
+    return name
+
+
 def _whole_numbers(values):
     """Whether every value is a whole number that a 64-bit integer holds exactly."""
     v = values.to_numpy(dtype=float)
     return bool(np.isfinite(v).all() and (v == np.round(v)).all()
                 and (np.abs(v) < 2.0**53).all())
+
+
+def _with_levels(values, levels, ordered: bool = False):
+    """The values of a column as a categorical of the levels drawn.
+
+    A declared level that no row holds is left out. pandas 3 warns when a
+    categorical is rebuilt with fewer levels, and a later release will refuse to,
+    so the values are read as plain objects.
+    """
+    return pd.Categorical(values.astype(object), categories=levels, ordered=ordered)
 
 
 def _prepare_group(data, group):

@@ -18,6 +18,8 @@ from plotnine import (
     geom_hline,
     geom_line,
     geom_point,
+    geom_rug,
+    geom_smooth,
     geom_text,
     ggplot,
     labs,
@@ -25,7 +27,9 @@ from plotnine import (
     scale_colour_identity,
     scale_colour_manual,
     scale_fill_manual,
+    scale_shape_manual,
     scale_size_identity,
+    stat_summary,
     theme,
     theme_dark,
     theme_void,
@@ -893,6 +897,49 @@ def test_redundant_encoding_counts_the_channels_that_vary_with_colour():
     assert (report.loc[report["check"] == "redundant_encoding",
                        "detail"].item()
             == "Colour is joined by shape and linetype.")
+
+
+def test_a_fill_that_a_layer_does_not_draw_is_not_audited():
+    # Each of these figures is black throughout, so nothing in it is told apart
+    # by colour, though every layer inherits the mapped fill.
+    base = (ggplot(CY, aes("rainfall", "yield", fill="treatment"))
+            + dp.theme_depictr())
+    means = stat_summary(aes(x="treatment"), geom="pointrange", shape="x")
+    for layer in (geom_line(), geom_rug(), geom_point(shape="+"), means,
+                  geom_smooth(method="lm", se=False)):
+        rows = encoding_rows(dp.check_figure(base + layer))
+        name = type(layer).__name__
+        assert set(rows["verdict"]) == {"not applicable"}, name
+        assert set(rows["detail"]) == {
+            "No two encoding colours: nothing is distinguished by colour."}, name
+    # A marker with an interior shows its fill, as does a smooth's band.
+    for layer in (geom_point(), geom_point(shape="s"),
+                  geom_smooth(method="lm")):
+        report = dp.check_figure(base + layer)
+        assert "of 2 encoding fill colours" in detail_for(
+            report, "colour_separability"), type(layer).__name__
+    # Where the marker varies, only the groups with a filled one count.
+    mixed = (base + geom_point(aes(shape="treatment"))
+             + scale_shape_manual(values=["o", "+"]))
+    assert verdict_for(dp.check_figure(mixed), "colour_separability") == (
+        "not applicable")
+    # A layer that does draw the fill is audited as it would be alone.
+    pd.testing.assert_frame_equal(
+        dp.check_figure(base + geom_point() + geom_line()),
+        dp.check_figure(base + geom_point()))
+
+
+def test_a_shape_or_line_type_that_a_layer_does_not_draw_is_not_redundant():
+    # The groups of the first figure differ in colour alone: lines have no
+    # shape. Nor have points a line type.
+    base = (ggplot(CY, aes("rainfall", "yield", colour="treatment"))
+            + dp.theme_depictr())
+    for figure in (base + aes(shape="treatment") + geom_line(),
+                   base + aes(linetype="treatment") + geom_point()):
+        report = dp.check_figure(figure)
+        assert measured_for(report, "redundant_encoding") == 0
+        assert (detail_for(report, "redundant_encoding")
+                == "Colour alone distinguishes the groups.")
 
 
 # --- colours split across layers ---------------------------------------------

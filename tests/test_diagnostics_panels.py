@@ -335,9 +335,7 @@ def test_zero_weight_observations_have_no_quantile_residual():
     fit = sm.GLM(1 + x + rng.normal(size=n), X, var_weights=w).fit()
     r, _ = _quantile_residuals(fit)
     assert np.flatnonzero(np.isnan(r)).tolist() == [2, 49]
-    # The Q-Q panel draws the others. model_report() is the route here because
-    # statsmodels' get_influence(), which the leverage panels of
-    # residual_diagnostics_plot() need, fails on a zero weight.
+    # The Q-Q panel draws the others.
     qq = _panels(model_report(fit))[2]
     assert len(qq.data) == n - 2
 

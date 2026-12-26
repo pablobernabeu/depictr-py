@@ -3,6 +3,7 @@
 import copy
 import io
 import warnings
+from types import SimpleNamespace
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -10,9 +11,11 @@ import pandas as pd
 import pytest
 from matplotlib.collections import LineCollection, PathCollection
 from matplotlib.colors import to_hex
+from matplotlib.text import Text
 from plotnine import coord_fixed, ggplot, theme
 from plotnine.exceptions import PlotnineWarning
 
+from depictr._checks import _is_constant
 from depictr.data import crop_yield, wellbeing_survey
 from depictr.multivariate import (
     _standardise,
@@ -174,9 +177,95 @@ def test_pca_plot_mistyped_group_names_the_column():
         pca_plot(WB, cols=NUM, group="regoin")
 
 
+def _group_colours(p):
+    """The groups of a pca_plot() in legend order, and each point's colour."""
+    fig = p.draw(show=False)
+    try:
+        points = fig.axes[0].collections[0]
+        colours = [to_hex(c) for c in points.get_facecolor()]
+        levels = [t.get_text() for t in fig.findobj(Text)
+                  if t.get_text() in set(p.data.iloc[:, 2].dropna().astype(str))]
+    finally:
+        plt.close(fig)
+    return levels, colours
+
+
+def test_pca_plot_aligns_the_group_by_position():
+    # A frame made by pd.concat() repeats its index labels, and a row missing a
+    # value leaves the decomposition with its group.
+    pytest.importorskip("sklearn", reason="PCA delegates to scikit-learn")
+    frame = crop_yield()
+    frame.loc[3, "yield"] = np.nan
+    two = pd.concat([frame[:100].reset_index(drop=True),
+                     frame[100:].reset_index(drop=True)])
+    p = pca_plot(two, cols=["rainfall", "yield"], group="treatment")
+    assert p.data["treatment"].tolist() == frame["treatment"].drop(3).tolist()
+    assert _builds(p)
+
+
+def test_pca_plot_draws_a_numeric_code_as_a_group():
+    # The code is no variable of the decomposition unless `cols` names it.
+    # Codes held as floats, as a missing one leaves them, are labelled as whole
+    # numbers, and the point without one is drawn in grey.
+    pytest.importorskip("sklearn", reason="PCA delegates to scikit-learn")
+    frame = crop_yield()
+    plain = pca_plot(frame)
+    coded = frame.assign(block=[11, 12, 13, 14] * 50)
+    p = pca_plot(coded, group="block")
+    assert (p.labels.x, p.labels.y) == (plain.labels.x, plain.labels.y)
+    pd.testing.assert_frame_equal(p.layers[1]._data, plain.layers[1]._data)
+    levels, colours = _group_colours(p)
+    assert levels == ["11", "12", "13", "14"]
+    assert colours[:4] == list(depictr_palette(4))
+    named = pca_plot(coded, cols=["rainfall", "yield", "block"], group="block")
+    assert named.layers[2]._data["label"].tolist() == ["rainfall", "yield", "block"]
+    coded.loc[0, "block"] = np.nan
+    levels, colours = _group_colours(pca_plot(coded, group="block"))
+    assert levels == ["11", "12", "13", "14"]
+    assert len(colours) == len(frame)
+    assert colours[0] not in depictr_palette()
+    assert colours[1:4] == list(depictr_palette(4))[1:]
+
+
+def test_pca_plot_refuses_a_continuous_group():
+    pytest.importorskip("sklearn", reason="PCA delegates to scikit-learn")
+    with pytest.raises(ValueError, match="it looks continuous, not categorical"):
+        pca_plot(crop_yield(), group="yield")
+
+
+def test_pca_plot_keeps_the_declared_order_of_its_group():
+    pytest.importorskip("sklearn", reason="PCA delegates to scikit-learn")
+    frame = crop_yield()
+    dose = np.array(["low", "mid", "high"])[np.arange(len(frame)) % 3]
+    frame["dose"] = pd.Categorical(dose, categories=["none", "low", "mid", "high"])
+    levels, colours = _group_colours(pca_plot(frame, group="dose"))
+    assert levels == ["low", "mid", "high"]
+    assert colours[:3] == list(depictr_palette(3))
+
+
 def test_scree_plot():
     pytest.importorskip("sklearn", reason="the scree plot delegates to scikit-learn")
     assert _builds(scree_plot(WB, cols=NUM, title="Scree"))
+
+
+def test_scree_plot_draws_the_cumulative_line_to_its_end(monkeypatch):
+    # The y-axis stops at 1, and plotnine leaves out a point past it. These
+    # shares add up to 1.0000000000000002 in floating point. They are set by
+    # hand, since the last digit of a real decomposition varies by platform.
+    pytest.importorskip("sklearn", reason="the scree plot delegates to scikit-learn")
+    shares = np.array([0.4, 0.2, 0.15, 0.15, 0.1])
+    assert np.cumsum(shares)[-1] > 1
+    fitted = SimpleNamespace(explained_variance_ratio_=shares)
+    monkeypatch.setattr("sklearn.decomposition.PCA",
+                        lambda: SimpleNamespace(fit=lambda X: fitted))
+    p = scree_plot(WB, cols=NUM)
+    assert p.data["cumulative"].iloc[-1] == 1.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", PlotnineWarning)
+        fig = p.draw(show=False)
+    (line,) = fig.axes[0].get_lines()
+    plt.close(fig)
+    np.testing.assert_array_equal(line.get_ydata(), p.data["cumulative"])
 
 
 def test_cluster_plot():
@@ -260,6 +349,35 @@ def test_cluster_plot_draws_supplied_clusters():
     assert _builds(p)
 
 
+def test_cluster_plot_keeps_the_declared_order_of_supplied_clusters():
+    # The R twin keeps the order of a factor's levels, without the levels no
+    # row uses. Each centroid takes the colour of its own cluster.
+    pytest.importorskip("sklearn", reason="k-means delegates to scikit-learn")
+    frame = WB.copy()
+    frame.loc[frame.index[:3], "income"] = np.nan
+    kept = frame[NUM].notna().all(axis=1).to_numpy()
+    dose = np.array(["low", "mid", "high"])[np.arange(len(frame)) % 3]
+    declared = pd.Categorical(dose, categories=["none", "low", "mid", "high"],
+                              ordered=True)
+    for given in (declared, pd.Series(declared),
+                  pd.Series(declared, index=frame.index)):
+        p = cluster_plot(frame, cols=NUM, clusters=given)
+        assert p.data["cluster"].cat.categories.tolist() == ["low", "mid", "high"]
+        assert p.data["cluster"].tolist() == dose[kept].tolist()
+        assert p.clusters.tolist() == dose[kept].tolist()
+        assert p.clusters.index.equals(frame.index[kept])
+        cent = p.layers[2]._data.set_index("cluster")
+        means = p.data.groupby("cluster", observed=True)[["PC1", "PC2"]].mean()
+        assert cent.index.categories.tolist() == ["low", "mid", "high"]
+        for level in ("low", "mid", "high"):
+            np.testing.assert_allclose(cent.loc[level], means.loc[level])
+        assert _builds(p)
+    # Plain labels are sorted, and come back as they were given.
+    p = cluster_plot(frame, cols=NUM, clusters=dose)
+    assert p.data["cluster"].cat.categories.tolist() == ["high", "low", "mid"]
+    assert not isinstance(p.clusters.dtype, pd.CategoricalDtype)
+
+
 def test_cluster_plot_supplied_clusters_must_match_the_rows():
     pytest.importorskip("sklearn", reason="k-means delegates to scikit-learn")
     with pytest.raises(ValueError, match="`clusters` must have one entry per row of `data`."):
@@ -307,11 +425,104 @@ def test_standardise_matches_standardscaler():
     np.testing.assert_allclose(_standardise(frame), expected, atol=1e-12)
 
 
+def test_a_column_constant_up_to_rounding_is_constant():
+    # The totals of rows of proportions differ from 1 in the last digit alone,
+    # and the mean of a column of 0.1 can differ from 0.1 there too. Neither
+    # holds any variance to scale to 1, nor does what is left of the totals
+    # once 1 is taken away.
+    rng = np.random.default_rng(0)
+    shares = rng.dirichlet([2, 3, 4], size=30)
+    frame = pd.DataFrame(shares, columns=["a", "b", "c"])
+    total = frame["a"] + frame["b"] + frame["c"] + np.tile([0, 2.3e-16], 15)
+    assert total.nunique() > 1
+    noisy = frame.assign(total=total, tenth=0.1, zero=0.0, left=total - 1)
+    np.testing.assert_array_equal(_standardise(noisy)[:, 3:], 0.0)
+    # The rule is relative to the size of a column, so small values that vary
+    # keep their variance.
+    small = _standardise(frame * 1e-9)
+    np.testing.assert_allclose(small.std(axis=0), 1.0)
+    np.testing.assert_allclose(small, _standardise(frame), atol=1e-9)
+
+
+def test_a_column_constant_up_to_rounding_leaves_the_plots_unchanged():
+    # Such a column takes no share of the variance and has an arrow of no
+    # length, as an exactly constant one does.
+    pytest.importorskip("sklearn", reason="PCA delegates to scikit-learn")
+    frame = WB[NUM].dropna().reset_index(drop=True)
+    exact = frame.assign(k=0.3)
+    noisy = frame.assign(k=np.where(np.arange(len(frame)) % 7 == 0, 0.1 + 0.2, 0.3))
+    assert noisy["k"].nunique() == 2
+    p, q = pca_plot(exact), pca_plot(noisy)
+    assert (p.labels.x, p.labels.y) == (q.labels.x, q.labels.y)
+    pd.testing.assert_frame_equal(p.layers[1]._data, q.layers[1]._data)
+    assert q.layers[1]._data["xend"].iloc[-1] == 0
+    pd.testing.assert_frame_equal(scree_plot(exact).data, scree_plot(noisy).data)
+    pd.testing.assert_series_equal(cluster_plot(exact).clusters,
+                                   cluster_plot(noisy).clusters)
+    pd.testing.assert_frame_equal(dendrogram_plot(exact).data,
+                                  dendrogram_plot(noisy).data)
+
+
 def test_silhouette_plot():
     pytest.importorskip("sklearn", reason="silhouettes delegate to scikit-learn")
     assert _builds(silhouette_plot(WB, cols=NUM, k=3, title="Silhouette"))
 
 
 def test_needs_two_numeric_columns():
-    with pytest.raises(ValueError):
-        dendrogram_plot(WB, cols=["age"])
+    # An empty list and a single name select fewer than two columns.
+    for cols in (["age"], "age", []):
+        with pytest.raises(ValueError, match="Need at least two numeric columns"):
+            dendrogram_plot(WB, cols=cols)
+
+
+@pytest.mark.parametrize(
+    "plot", [pca_plot, scree_plot, cluster_plot, dendrogram_plot, silhouette_plot])
+def test_cols_takes_any_sequence_of_names(plot):
+    # A slice of the frame's columns is the usual way to name a run of them.
+    if plot is not dendrogram_plot:
+        pytest.importorskip("sklearn", reason="the plot delegates to scikit-learn")
+    frame = crop_yield()
+    names = frame.columns[2:6]
+    expected = plot(frame, cols=list(names)).data
+    for cols in (names, names.to_numpy(), tuple(names)):
+        pd.testing.assert_frame_equal(plot(frame, cols=cols).data, expected)
+
+
+@pytest.mark.parametrize(
+    "plot", [pca_plot, scree_plot, cluster_plot, dendrogram_plot, silhouette_plot])
+def test_a_duration_is_not_a_numeric_column(plot):
+    # pandas' select_dtypes("number") takes a duration for a number, which the
+    # R twin's is.numeric() does not. A datetime is left out by both.
+    if plot is not dendrogram_plot:
+        pytest.importorskip("sklearn", reason="the plot delegates to scikit-learn")
+    frame = crop_yield()
+    hours = np.random.default_rng(0).integers(1, 100, len(frame))
+    timed = frame.assign(stay=pd.to_timedelta(hours, unit="h"),
+                         seen=pd.Timestamp("2026-01-01"))
+    pd.testing.assert_frame_equal(plot(timed).data, plot(frame).data)
+
+
+def test_a_group_called_after_a_component_leaves_the_scores_alone():
+    pytest.importorskip("sklearn", reason="PCA delegates to scikit-learn")
+    cy = crop_yield()
+    cols = ["rainfall", "yield"]
+    scores = pca_plot(cy, cols=cols).data
+    cy["PC1"] = np.where(cy["yield"] > 5, "hi", "lo")
+    p = pca_plot(cy, cols=cols, group="PC1")
+    np.testing.assert_allclose(p.data["PC1_"], scores["PC1"])
+    np.testing.assert_allclose(p.data["PC2"], scores["PC2"])
+    assert set(p.data["PC1"]) == {"hi", "lo"}
+
+
+def test_a_column_of_rounding_errors_is_constant_and_one_in_a_tiny_unit_is_not():
+    pytest.importorskip("sklearn", reason="PCA delegates to scikit-learn")
+    cy = crop_yield()[["rainfall", "fertiliser", "yield"]]
+    shares = pca_plot(cy).labels.x
+    cy["diff"] = (cy["rainfall"] + cy["fertiliser"] + cy["yield"]) - (
+        cy["yield"] + cy["fertiliser"] + cy["rainfall"])
+    assert cy["diff"].abs().max() > 0
+    assert pca_plot(cy).labels.x == shares
+    # Magnetic fields in tesla.
+    tiny = pd.Series([1.31, -0.87, 2.04, 0.12]) * 1e-13
+    assert not _is_constant(tiny)
+    assert _is_constant(pd.Series([0.0, 0.0]))

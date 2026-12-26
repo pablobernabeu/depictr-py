@@ -31,6 +31,8 @@ from plotnine import (
     scale_y_continuous,
 )
 
+from ._checks import _is_constant, _select_columns
+from ._groups import _free_name, _prepare_group, _with_levels
 from .palette import ACCENT, BRAND
 from .theme import scale_colour_depictr, scale_fill_depictr, theme_depictr
 
@@ -61,7 +63,7 @@ def _numeric_frame(data, cols):
     PCA and clustering have no natural handling of missing data, so rows with an
     ``NA`` in any of the selected columns are dropped (complete-case analysis).
     """
-    num = data[cols] if cols else data.select_dtypes("number")
+    num = _select_columns(data, cols)
     if num.shape[1] < 2:
         raise ValueError("Need at least two numeric columns for a multivariate plot.")
     return num.dropna()
@@ -71,16 +73,20 @@ def _standardise(num):
     """Return the columns centred and scaled to unit variance, as an array.
 
     A numpy z-score with scikit-learn's ``StandardScaler`` semantics: the
-    population (ddof=0) standard deviation, and a scale of 1 substituted where
-    the deviation is zero, so a constant column is centred to zeros rather than
-    divided by zero. Kept free of scikit-learn because ``dendrogram_plot``
-    shares this helper, and the dendrogram needs nothing beyond scipy, a core
-    dependency.
+    population (ddof=0) standard deviation, with a constant column centred to
+    zeros rather than divided by zero. So is a column that is constant up to
+    rounding error, such as the row totals of a set of proportions, which would
+    otherwise be scaled up to a variable of unit variance. Kept free of
+    scikit-learn because ``dendrogram_plot`` shares this helper, and the
+    dendrogram needs nothing beyond scipy, a core dependency.
     """
     X = num.to_numpy(dtype=float)
     scale = X.std(axis=0)
-    scale[scale == 0] = 1.0
-    return (X - X.mean(axis=0)) / scale
+    constant = np.array([_is_constant(num.iloc[:, j]) for j in range(X.shape[1])])
+    scale[constant] = 1.0
+    X = (X - X.mean(axis=0)) / scale
+    X[:, constant] = 0.0
+    return X
 
 
 def _nice_label(name):
@@ -109,10 +115,13 @@ def pca_plot(data, cols=None, group=None, title=None):
     data : pandas.DataFrame
         The data.
     cols : list of str, optional
-        Numeric columns to decompose. Defaults to all numeric columns.
+        Numeric columns to decompose. Defaults to all numeric columns but
+        ``group``.
     group : str, optional
-        A column mapped to the colour of the observation points. Left out of
-        the decomposition, which uses only the numeric ``cols``.
+        A column mapped to the colour of the observation points. It enters the
+        decomposition only when ``cols`` names it. A numeric code is a group
+        like any other, and a categorical keeps the order of its categories in
+        the legend and the palette.
     title : str, optional
         Plot title.
 
@@ -124,6 +133,9 @@ def pca_plot(data, cols=None, group=None, title=None):
     ------
     KeyError
         If ``group`` is not a column of ``data``.
+    ValueError
+        If ``group`` is numeric with more than 20 distinct values, which looks
+        continuous.
 
     Notes
     -----
@@ -153,16 +165,26 @@ def pca_plot(data, cols=None, group=None, title=None):
         # The wording of the R twin, which names the argument as well.
         raise KeyError(f"Column {group!r} (argument `group`) not found in the data.")
 
-    num = _numeric_frame(data, cols)
+    # A numeric group is a code, not one of the variables to decompose.
+    candidates = data.drop(columns=group) if group and cols is None else data
+    num = _numeric_frame(candidates, cols)
     X = _standardise(num)
     pca = PCA(n_components=2)
     scores = pca.fit_transform(X)
     var = pca.explained_variance_ratio_ * 100
 
-    pts = pd.DataFrame({"PC1": scores[:, 0], "PC2": scores[:, 1]})
+    # The scores keep clear of a group column that is itself called PC1 or PC2.
+    first, second = (_free_name(name, [group]) for name in ("PC1", "PC2"))
+    pts = pd.DataFrame({first: scores[:, 0], second: scores[:, 1]})
     if group:
-        # Align the kept-aside group to the complete-case rows used above.
-        pts[group] = data.loc[num.index, group].to_numpy()
+        # The complete-case rows by position, so a repeated index cannot
+        # misalign the group. The levels follow the rule of the other grouped
+        # plots. A point whose group is missing is drawn in grey, since it is
+        # part of the decomposition.
+        kept = data[num.columns].notna().all(axis=1).to_numpy()
+        codes = data[[group]].iloc[kept]
+        _, levels, _ = _prepare_group(codes.dropna(), group)
+        pts[group] = _with_levels(codes[group], levels)
 
     # One factor for both axes, so that each arrow points along its loading. A
     # factor per axis stretches the arrows unevenly and bends every direction.
@@ -184,11 +206,11 @@ def pca_plot(data, cols=None, group=None, title=None):
     })
 
     if group:
-        p = (ggplot(pts, aes("PC1", "PC2", color=group))
+        p = (ggplot(pts, aes(first, second, color=group))
              + geom_point(alpha=0.7, size=2)
              + scale_colour_depictr())
     else:
-        p = ggplot(pts, aes("PC1", "PC2")) + geom_point(alpha=0.6, size=2, color=BRAND)
+        p = ggplot(pts, aes(first, second)) + geom_point(alpha=0.6, size=2, color=BRAND)
 
     return (
         p
@@ -248,7 +270,9 @@ def scree_plot(data, cols=None, title=None):
     df = pd.DataFrame({
         "component": np.arange(1, len(var) + 1),
         "variance": var,
-        "cumulative": np.cumsum(var),
+        # Rounding can carry the running sum just past 1, where the scale's
+        # limits would leave the last points out.
+        "cumulative": np.minimum(np.cumsum(var), 1.0),
     })
     df["component"] = pd.Categorical(df["component"], ordered=True)
 
@@ -289,6 +313,9 @@ def cluster_plot(data, cols=None, k=3, title=None, clusters=None):
         or PAM clustering. When it is given, it is drawn and k-means is not
         run. It needs one entry per row of ``data``. Rows with a missing value
         in ``cols`` are dropped from both, and the labels are kept as they are.
+        A categorical keeps the order of its categories in the legend and the
+        palette, and categories no row uses are left out. Other labels are
+        sorted.
 
     Returns
     -------
@@ -349,11 +376,15 @@ def cluster_plot(data, cols=None, k=3, title=None, clusters=None):
         # The complete-case rows by position, so a repeated index cannot
         # misalign the labels.
         kept = data[num.columns].notna().all(axis=1).to_numpy()
-        labels = pd.Series(np.asarray(clusters)[kept], index=num.index, name="cluster")
+        if isinstance(getattr(clusters, "dtype", None), pd.CategoricalDtype):
+            given = pd.Categorical(clusters)[kept].remove_unused_categories()
+        else:
+            given = np.asarray(clusters)[kept]
+        labels = pd.Series(given, index=num.index, name="cluster")
         cent = (pd.DataFrame(scores, columns=["PC1", "PC2"])
                 .groupby(labels.to_numpy(), sort=True).mean()
                 .rename_axis("cluster").reset_index())
-    levels = pd.Categorical(labels.to_numpy()).categories
+    levels = pd.Categorical(labels).categories
     cent["cluster"] = pd.Categorical(cent["cluster"], categories=levels)
 
     pts = pd.DataFrame({

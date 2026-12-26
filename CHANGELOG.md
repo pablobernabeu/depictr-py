@@ -5,6 +5,130 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `dumbbell_plot()` draws each segment between its two points when the group is
+  numeric or boolean. The segments ran from 0 to 1. It also names, in a
+  warning, any category that it leaves out for having a value in only one
+  group.
+- `outlier_plot()` draws each outlier at its value, where the jitter moved it
+  by up to 0.4 units at every draw. `explore_bivariate()` and the upper panel
+  of `estimation_plot()` likewise jitter their raw points sideways only.
+- `missingness_map()` gives every record a row of its own. After `pd.concat()`,
+  records with one index label shared a row, which could hide missing cells. An
+  index with several levels and a column called `row` or `missing` no longer
+  stop it.
+- `correlation_heatmap()` drops a column that is constant up to rounding error,
+  which could show a correlation of -1.07, and takes the result of
+  `reset_index()` or `pivot()`.
+- `explore_pairs()` draws columns whose names are integers, as in a data frame
+  made from an array. Each panel showed a single dot.
+- `explore_categorical()`, `explore_bivariate()` and `group_comparison_plot()`
+  accept a column called `n`, `value`, `mean`, `std`, `count`, `lower` or
+  `upper`. `explore_categorical()` and `explore_bivariate()` leave out rows
+  with a missing category, as the R functions do, where they drew a bar or a
+  box labelled 'nan'.
+- `summary_table()` counts the levels of a boolean column, as the R function
+  does, where it gave a mean and a standard deviation.
+- `summary_table()` keeps the name of a variable called `N`, and keeps the
+  column of a group level called `Overall`, `variable` or `statistic` apart
+  from the table's own.
+- `summary_table()` orders numeric groups by value, not as text, and labels
+  them as whole numbers when a missing value has made them floats.
+  `estimation_plot()` labels them in the same way.
+- `effects_plot()` and `interaction_plot()` hold a boolean predictor, and one
+  the formula wraps in `C()`, at its most common level, as they do any other
+  category. They took its mean, which stopped the plot or, where the mean
+  happened to be a level, held the wrong one.
+- `interaction_plot()` keeps the declared order of a categorical `group` and
+  sorts numeric levels by value, so its colours match those of the R package.
+- `effects_plot()` and `interaction_plot()` accept a predictor called `fit`,
+  `lower` or `upper`, and refuse a result whose predictions they cannot read,
+  such as a `Logit`, with a message that says what to fit.
+- `tidy_estimates()` leaves out the dispersion of a negative binomial or
+  generalised Poisson model, which `coefficient_plot()` drew as a rate ratio,
+  and refuses a multinomial result with a clear message.
+- `power_curve_plot()` draws more than four curves, reads sample sizes stored
+  as text or categories as numbers, draws the band up to 0 or 1 when a limit
+  passes it, and drops rows with a missing group with a warning.
+- `posterior_plot()` leaves out the sampler's index columns and log densities,
+  as the R function does, where it drew `.chain` and `lp__` as parameters.
+  `frequentist_bayesian_plot()` matches the `b_` names of brms.
+- `pr_curve_plot()` joins the points of the curve in the order of the
+  thresholds. Every vertical drop was drawn upside down, so the line sloped
+  between the wrong points. The average precision was right.
+- `influence_plot()` and `residual_diagnostics_plot()` take the leverage of a
+  GLM at the working weights of the fit, as R's `hatvalues()` does. Under a
+  link that is not canonical, such as a Gamma model with a log link, the
+  leverages, studentised residuals and Cook's distances differed from R's.
+- `residual_diagnostics_plot()`, `influence_plot()` and `qq_plot()` leave out
+  the rows of a GLM with a weight of zero, which stopped them with a
+  linear-algebra error.
+- `residual_diagnostics_plot()` and `model_report()` plot the deviance
+  residuals of a binomial model with fractional weights, such as
+  inverse-probability weights, where they stopped with an overflow error.
+- `qq_plot()` leaves out missing and infinite values, which moved every other
+  point and removed the reference line.
+- `survival_plot()` gives the log-rank test the degrees of freedom of the
+  groups still at risk at the first event, as R's `survdiff()` does. It also
+  takes the groups as a `pd.Categorical` or a `CategoricalIndex`.
+- `confusion_matrix_plot()` accepts class labels such as 'true' and 'count'.
+- `timeseries_plot()`, `decompose_plot()` and `seasonal_plot()` put a series
+  with a datetime or period index in time order first, where unsorted dates
+  gave a wrong moving average, decomposition or season. They drop observations
+  without a date with a warning, as the R functions do, and refuse a series
+  with no date at all.
+- `timeseries_plot()` and `decompose_plot()` draw an index in a time zone on a
+  date axis, where they replaced it with observation numbers.
+- `seasonal_plot()` and `decompose_plot()` refuse dates that skip a month,
+  quarter or day when the period is 12, 4 or 7, where every later observation
+  moved to the wrong season. `seasonal_plot()` still draws a `PeriodIndex`
+  across a gap.
+- `decompose_plot()` reads a `period` within rounding error of a whole number
+  as that number, rounds any other fraction down with a warning and refuses a
+  period below 2, where it cut 11.999999 to 11.
+- `timeseries_plot()` refuses a `rolling` window that is not a whole number of
+  at least 1, where it cut 3.9 to 3. `None` and 0 still draw no overlay.
+- `scree_plot()` draws the cumulative line to its last component, where a sum
+  that rounded just past 1 lost its last point.
+- `pca_plot()`, `scree_plot()`, `cluster_plot()`, `silhouette_plot()` and
+  `dendrogram_plot()` treat a column that is constant up to rounding error,
+  such as the totals of proportions, as constant, where they scaled it to unit
+  variance.
+- The same five functions, `correlation_heatmap()` and `explore_pairs()` take
+  an Index, an array or a tuple as `cols` and leave duration columns out of the
+  default columns. An empty `cols` is refused, where it meant every numeric
+  column.
+- `pca_plot()` draws a numeric code as a `group`, which stopped the figure, and
+  leaves it out of the default `cols`. It keeps the category order of a
+  categorical `group`, so the colours of such groups can change, and accepts a
+  frame with repeated index labels, as `pd.concat()` gives.
+- `cluster_plot()` keeps the category order of a categorical passed as
+  `clusters`, where it sorted the labels, and `p.clusters` is then categorical
+  too.
+- `check_figure()` audits a fill, shape or line type only where the layer draws
+  it. A fill mapped for black lines or unfilled markers passed the colour
+  checks, and a shape mapped for lines counted as redundant encoding.
+- `calibration_plot()` and `influence_plot()` size their points in proportion
+  to the number of cases and to Cook's distance. The smallest value was drawn
+  with almost no area, so a bin of 29 cases nearly vanished beside one of 31.
+- `compare_models()` and `coefficient_plot()` refuse a term that appears twice
+  in one table, where the first drew both estimates on one row and the second
+  stopped with an error of pandas'.
+- `coefficient_plot()`, `compare_models()` and `tidy_estimates()` leave out the
+  precision of a `BetaModel` and the thresholds of an `OrderedModel`, where
+  they gave them as coefficients.
+- `effects_plot()` and `interaction_plot()` say that an `MNLogit` result cannot
+  be drawn, where they stopped with an internal error.
+- `pca_plot()` draws the scores when the `group` column is called `PC1` or
+  `PC2`, where it drew the group's codes on that axis.
+- `dumbbell_plot()`, `estimation_plot(two_panel=True)` and `pca_plot()` draw a
+  group with an unused category without the deprecation warning of pandas 3.
+- `missingness_map()` puts the first record at the top, as the R package does
+  and as the data are read, where it was at the bottom.
+
 ## [0.4.0] - 2026-11-22
 
 ### Upgrading from 0.3.0

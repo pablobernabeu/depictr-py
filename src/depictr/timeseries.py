@@ -12,6 +12,7 @@ the seasonal plot (one line per cycle) need only depictr's core dependencies.
 from __future__ import annotations
 
 import math
+import numbers
 import warnings
 
 import numpy as np
@@ -52,8 +53,9 @@ def _as_series(x):
     """Coerce the input to a Series of floats, keeping its index and its gaps.
 
     A Series keeps its index, and a 1-D array becomes a Series over a plain
-    integer index. The index is used only as the x-axis of the series plot, so a
-    datetime, period or integer index all work. A frame or 2-D array with one
+    integer index. A datetime or period index gives the plots their dates and
+    the order of the observations, and any other index is accepted and not
+    read. A frame or 2-D array with one
     column is read as that column, so a frame keeps its index. Several columns
     are refused: read row by row, as a flattened array is, they would be
     interleaved into one sequence.
@@ -75,6 +77,53 @@ def _as_series(x):
     if n_cols != 1:
         raise ValueError(_SEVERAL_COLUMNS.format(n_cols))
     return pd.Series(arr.reshape(-1))
+
+
+def _in_time_order(series):
+    """A dated series in time order, without the observations that have no date.
+
+    A moving average, a decomposition and the seasons of a cycle all read each
+    row as the step after the one above it. An observation without a date has
+    no place in that order, so it is left out, with a warning that counts such
+    observations. The sort is stable, so observations that share a date keep
+    their order. Without a datetime or period index, the rows are taken to be in
+    order already.
+    """
+    if not isinstance(series.index, (pd.DatetimeIndex, pd.PeriodIndex)):
+        return series
+    dated = series.index.notna()
+    if not dated.all():
+        if not dated.any():
+            raise ValueError("The index of `x` is missing for every observation.")
+        # stacklevel 3 points past the plotting function to the caller's line.
+        warnings.warn(
+            f"{int((~dated).sum())} observation(s) with a missing time were "
+            f"dropped.",
+            UserWarning,
+            stacklevel=3,
+        )
+        series = series[dated]
+    if not series.index.is_monotonic_increasing:
+        series = series.sort_index(kind="stable")
+    return series
+
+
+def _x_values(series):
+    """The x-axis of a series: its dates, or else the observation numbers.
+
+    Times in a time zone stay in it, as plotnine draws them, since local times
+    without their zone would repeat an hour when summer time ends. Whole days,
+    each at midnight, are drawn as the calendar dates they are. In a zone with
+    summer time, plotnine can put the tick of a year at 23:00 on the day
+    before, and label it 31 December.
+    """
+    idx = series.index
+    if isinstance(idx, pd.PeriodIndex):
+        return idx.to_timestamp()
+    if isinstance(idx, pd.DatetimeIndex):
+        local = idx.tz_localize(None)
+        return local if (local == local.normalize()).all() else idx
+    return np.arange(len(series))
 
 
 def _as_complete_series(x):
@@ -114,9 +163,8 @@ _SEASONAL_PERIODS = {
 }
 
 
-def _index_period(x):
-    """The seasonal period that the frequency of ``x``'s index implies, or None."""
-    idx = getattr(x, "index", None)
+def _index_freq(idx):
+    """The name of an index's frequency, stated or inferred by pandas, or None."""
     freq = getattr(idx, "freqstr", None)
     if not freq:
         # pandas 3.1 warns that inferred_freq will return an offset rather than
@@ -126,11 +174,60 @@ def _index_period(x):
             warnings.simplefilter("ignore")
             freq = getattr(idx, "inferred_freq", None)
         freq = getattr(freq, "freqstr", freq)
+    return freq
+
+
+def _index_period(x):
+    """The seasonal period that the frequency of ``x``'s index implies, or None."""
+    freq = _index_freq(getattr(x, "index", None))
     if not freq:
         return None
     # The anchor after the hyphen, as in "Q-DEC", names the month that ends or
     # starts the year and has no bearing on the length of the cycle.
     return _SEASONAL_PERIODS.get(freq.split("-")[0])
+
+
+# The calendar unit that one season of each of those periods covers: its name in
+# pandas and the word for it.
+_SEASON_UNITS = {12: ("M", "month"), 4: ("Q", "quarter"), 7: ("D", "day")}
+
+
+def _refuse_skipped_dates(series, period):
+    """Refuse dates that skip a season where the seasons are counted by row.
+
+    An absent row moves every later observation one season along, as dropping a
+    missing value inside the series does. The dates give it away when
+    ``period`` is 12, 4 or 7 and they usually advance by one month, quarter or
+    day but by more in places. Dates at a regular frequency skip nothing,
+    whatever their step: two-monthly dates leave out every other month, and
+    business days every weekend. For any other period, nothing says which dates
+    to expect, so the rows are taken to follow one another without a gap.
+    """
+    idx = series.index
+    if (period not in _SEASON_UNITS
+            or not isinstance(idx, (pd.DatetimeIndex, pd.PeriodIndex))):
+        return
+    unit, word = _SEASON_UNITS[period]
+    if isinstance(idx, pd.PeriodIndex):
+        regular = len(np.unique(np.diff(idx.asi8))) < 2
+        seasons = idx.asfreq(unit)
+    else:
+        idx = idx.tz_localize(None)
+        regular = _index_freq(idx) is not None
+        seasons = idx.to_period(unit)
+    steps = np.diff(seasons.asi8)
+    if regular or len(steps) == 0:
+        return
+    sizes, counts = np.unique(steps, return_counts=True)
+    if sizes[counts.argmax()] != 1 or sizes[-1] == 1:
+        return
+    long = steps > 1
+    raise ValueError(
+        f"`x` must not contain internal missing values, and its dates skip "
+        f"{(steps[long] - 1).sum()} {word}(s), the first of them "
+        f"{seasons[long.argmax()] + 1}; add the missing rows and impute their "
+        f"values before plotting."
+    )
 
 
 def _infer_period(x, period):
@@ -160,14 +257,15 @@ def _infer_period(x, period):
 _TS_EPS = 1e-5
 
 
-def _whole_period(period):
+def _whole_period(period, what="A seasonal plot"):
     """A seasonal period as whole seasons, rounded down with a warning if need be.
 
     A period such as 365.25 / 7, the weeks in a year, has no whole number of
     seasons, so it is rounded down and a ``UserWarning`` says so. The R twin
     rounds such a frequency down with a message, as R's ``stl()`` does. A
     period below 2 leaves no seasons to compare and is refused, as the R twin
-    refuses such a frequency.
+    refuses such a frequency. ``what`` names what needs the seasons in that
+    refusal.
     """
     if period is None:
         return None
@@ -176,7 +274,7 @@ def _whole_period(period):
     if abs(value - nearest) < _TS_EPS:
         value = float(nearest)
     if value < 2:
-        raise ValueError("A seasonal plot needs a seasonal series (period >= 2).")
+        raise ValueError(f"{what} needs a seasonal series (period >= 2).")
     whole = math.floor(value)
     if whole != value:
         warnings.warn(
@@ -207,7 +305,8 @@ def _seasons(series, period):
     names them.
 
     Otherwise, as for a bare array, the seasons are counted from the first
-    observation and left unnamed (``None``).
+    observation and left unnamed (``None``). Dates that skip a season are
+    refused there, since the count would lose its place at the gap.
 
     A cycle starts wherever the season fails to advance, as in the R twin, so
     the cycles of a calendar break at the turn of the year (or of the week)
@@ -225,6 +324,7 @@ def _seasons(series, period):
         season = np.asarray(season, dtype=int)
         cycle = np.cumsum(np.r_[True, np.diff(season) <= 0])
         return season, cycle, names
+    _refuse_skipped_dates(series, period)
     n = len(series)
     return np.arange(n) % period + 1, np.arange(n) // period + 1, None
 
@@ -328,16 +428,21 @@ def decompose_plot(x, period=None, model="additive", title=None):
     Parameters
     ----------
     x : pandas.Series or array-like
-        The series. A datetime or period index sets the x-axis, and otherwise
-        the observation number is used. Missing values at either end are
-        trimmed. An internal missing value is an error, since dropping it would shift
-        every later observation and misalign the components. A frame or 2-D
-        array with one column is read as that column, and one with several
-        columns is refused.
+        The series. A datetime or period index sets the x-axis and the order
+        of the observations, so unsorted input is handled correctly.
+        Observations without a date are left out with a ``UserWarning``.
+        Without such an index, the observation number is used. Missing values at
+        either end are trimmed. An internal missing value is an error, since
+        dropping it would shift every later observation and misalign the
+        components. So is a month, quarter or day that the dates skip when the
+        period is 12, 4 or 7. A frame or 2-D array with one column is read as
+        that column, and one with several columns is refused.
     period : int, optional
         Seasonal period. Inferred from a monthly, quarterly or daily index when
         omitted (12, 4 and 7 respectively, since a daily index is taken as
-        weekly).
+        weekly). A period that is not a whole number, such as 365.25 / 7 for
+        weekly data, is rounded down to whole seasons with a ``UserWarning``. A
+        period below 2 is refused.
     model : {"additive", "multiplicative"}
         The decomposition model.
     title : str, optional
@@ -364,8 +469,9 @@ def decompose_plot(x, period=None, model="additive", title=None):
 
     if model not in {"additive", "multiplicative"}:
         raise ValueError("`model` must be 'additive' or 'multiplicative'.")
-    series = _as_complete_series(x)
-    period = _infer_period(series, period)
+    series = _as_complete_series(_in_time_order(_as_series(x)))
+    period = _infer_period(series, _whole_period(period, "Decomposition"))
+    _refuse_skipped_dates(series, period)
 
     result = seasonal_decompose(series.to_numpy(), model=model, period=period)
     pieces = {
@@ -374,11 +480,8 @@ def decompose_plot(x, period=None, model="additive", title=None):
         "Seasonal": result.seasonal,
         "Residual": result.resid,
     }
-    # A shared x-axis: the original index if it plots, else the position.
-    idx = series.index
-    x_vals = idx.to_timestamp() if isinstance(idx, pd.PeriodIndex) else idx
-    if not np.issubdtype(np.asarray(x_vals).dtype, np.datetime64):
-        x_vals = np.arange(len(series))
+    # The four panels share one x-axis.
+    x_vals = _x_values(series)
 
     order = list(pieces)
     long = pd.concat(
@@ -426,11 +529,16 @@ def seasonal_plot(x, period=None, title=None):
     Parameters
     ----------
     x : pandas.Series or array-like
-        The series. Missing values at either end are trimmed. An internal
-        missing value is an error, since dropping it would assign every later
-        observation to the wrong position in the period. A frame or 2-D array
-        with one column is read as that column, and one with several columns is
-        refused.
+        The series. A datetime or period index sets the order of the
+        observations, so unsorted input is handled correctly, and observations
+        without a date are left out with a ``UserWarning``. Missing values at
+        either end are trimmed. An internal missing value is an error, since
+        dropping it would assign every later observation to the wrong position
+        in the period. So is a month, quarter or day that a datetime index
+        skips when the period is 12, 4 or 7. A period index keeps its frequency
+        across such a gap, so its positions still come from the calendar. A
+        frame or 2-D array with one column is read as that column, and one with
+        several columns is refused.
     period : int, optional
         Seasonal period. Inferred from a monthly, quarterly or daily index when
         omitted (12, 4 and 7 respectively, since a daily index is taken as
@@ -456,7 +564,7 @@ def seasonal_plot(x, period=None, title=None):
     ... )
     >>> p = dp.seasonal_plot(series, period=12)
     """
-    series = _as_complete_series(x)
+    series = _as_complete_series(_in_time_order(_as_series(x)))
     period = _infer_period(series, _whole_period(period))
 
     values = series.to_numpy()
@@ -506,10 +614,13 @@ def timeseries_plot(x, rolling=None, title=None):
     Parameters
     ----------
     x : pandas.Series or array-like
-        The series. A datetime or period index sets the x-axis, and otherwise
-        the observation number is used. A missing value keeps its place on the
-        axis and leaves a break in the line. A frame or 2-D array with one
-        column is read as that column, and one with several columns is refused.
+        The series. A datetime or period index sets the x-axis and the order
+        of the observations, so unsorted input is handled correctly.
+        Observations without a date are left out with a ``UserWarning``.
+        Without such an index, the observation number is used. A missing value
+        keeps its place on the axis and leaves a break in the line. A frame or
+        2-D array with one column is read as that column, and one with several
+        columns is refused.
     rolling : int, optional
         Window length for a centred moving average, drawn over the series in
         the accent colour. An odd window averages each observation with the
@@ -520,8 +631,8 @@ def timeseries_plot(x, rolling=None, title=None):
         which centres the average on its observation, as equal weights over an
         even window cannot. A window that runs off either end of the series, or
         reaches a missing value, is
-        missing too, so the overlay breaks where the line does. Omit for the
-        raw line only.
+        missing too, so the overlay breaks where the line does. The window is
+        a whole number of at least 1. Omit for the raw line only.
     title : str, optional
 
     Returns
@@ -543,12 +654,8 @@ def timeseries_plot(x, rolling=None, title=None):
     >>> series = pd.Series(50 + 0.3 * t + rng.normal(0, 3, 120))
     >>> p = dp.timeseries_plot(series, rolling=12)
     """
-    series = _as_series(x)
-    idx = series.index
-    x_vals = idx.to_timestamp() if isinstance(idx, pd.PeriodIndex) else idx
-    if not np.issubdtype(np.asarray(x_vals).dtype, np.datetime64):
-        x_vals = np.arange(len(series))
-    df = pd.DataFrame({"x": x_vals, "value": series.to_numpy()})
+    series = _in_time_order(_as_series(x))
+    df = pd.DataFrame({"x": _x_values(series), "value": series.to_numpy()})
 
     # plotnine keeps a missing value inside a line as a break in it, which is
     # how a gap should look. na_rm silences the warning about the missing values
@@ -557,9 +664,25 @@ def timeseries_plot(x, rolling=None, title=None):
     if rolling:
         # Taken over the series with its gaps, so a window that reaches one is
         # missing as well.
-        df = df.assign(roll=_moving_average(df["value"], int(rolling)))
+        df = df.assign(roll=_moving_average(df["value"], _whole_window(rolling)))
         p = p + geom_line(aes(y="roll"), data=df, color=ACCENT, size=1.0, na_rm=True)
     return p + labs(x="", y="Value", title=title) + theme_depictr()
+
+
+def _whole_window(rolling):
+    """The window of a moving average, refused unless it is a whole number from 1.
+
+    A fraction a rounding error away from a whole number is that number, to
+    the tolerance of the R twin, whose messages these are.
+    """
+    if (isinstance(rolling, bool) or not isinstance(rolling, numbers.Real)
+            or not math.isfinite(rolling)):
+        raise ValueError("`rolling` must be a single positive integer.")
+    if rolling < 1:
+        raise ValueError("`rolling` must be a positive integer.")
+    if abs(rolling - round(rolling)) > np.finfo(float).eps ** 0.5:
+        raise ValueError(f"`rolling` must be a whole number (got {rolling:.7g}).")
+    return round(rolling)
 
 
 def _moving_average(values, window):
@@ -576,9 +699,8 @@ def _moving_average(values, window):
     a missing value, gives NaN, as R's ``filter()`` gives NA.
     """
     values = np.asarray(values, dtype=float)
-    if window < 2 or window % 2:
-        # An odd window is centred already. A negative one takes the same path,
-        # so pandas refuses it with its own error.
+    if window % 2:
+        # An odd window is centred already.
         return pd.Series(values).rolling(window, center=True).mean().to_numpy()
     out = np.full(values.shape, np.nan)
     # np.convolve() swaps its arguments when the weights are the longer of the

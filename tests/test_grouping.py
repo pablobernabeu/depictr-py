@@ -12,6 +12,7 @@ import copy
 import re
 import warnings
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
@@ -222,3 +223,17 @@ def test_prepare_group_names_the_palette_by_level():
     assert palette == UNUSED_COLOURS
     # The caller's frame is left as it was.
     assert list(d["grp"].cat.categories) == ["East", "North", "South", "West"]
+
+
+def test_a_declared_level_without_rows_is_left_out_without_a_warning():
+    # pandas 3 warns when a categorical is rebuilt with fewer levels.
+    cy = dp.crop_yield()
+    three = np.resize(["low", "mid", "high"], len(cy))
+    cy["dose"] = pd.Categorical(three, categories=["none", "low", "mid", "high"])
+    cy["arm"] = np.resize(["a", "a", "a", "b"], len(cy))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        ends = dp.dumbbell_plot(cy, "dose", "yield", "arm")
+        panels = dp.estimation_plot(cy, "yield", "dose", two_panel=True)
+        plt.close(panels.draw(show=False))
+    assert set(ends.data["dose"]) == {"low", "mid", "high"}

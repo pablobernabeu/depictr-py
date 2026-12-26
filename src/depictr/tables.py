@@ -14,10 +14,14 @@ import warnings
 
 import pandas as pd
 from pandas.api.types import (
+    is_bool_dtype,
     is_datetime64_any_dtype,
+    is_float_dtype,
     is_numeric_dtype,
     is_timedelta64_dtype,
 )
+
+from ._groups import _free_name, _whole_numbers
 
 # The units a duration is reported in, largest first, named as R names the
 # units of a difftime so that the twins label a row alike.
@@ -30,9 +34,10 @@ def summary_table(data, vars=None, group=None, digits=1, missing=True,
     """Build a 'Table 1' descriptive summary.
 
     The first row always reports the sample size (``N``) overall and per group.
-    Numeric variables are summarised as mean (SD), and categorical variables get
-    one row per level with count (percent). A ``Missing, n (%)`` row follows any
-    variable that has missing values, unless ``missing`` is ``False``.
+    Numeric variables are summarised as mean (SD), and categorical variables,
+    booleans included, get one row per level with count (percent). A
+    ``Missing, n (%)`` row follows any variable that has missing values, unless
+    ``missing`` is ``False``.
 
     A datetime column gets a single ``Range`` row, written as ``<earliest> to
     <latest>`` in each column. The cells give the date alone when every time in
@@ -52,7 +57,9 @@ def summary_table(data, vars=None, group=None, digits=1, missing=True,
     group : str, optional
         A grouping column, with one summary column per level beside an overall
         column. Categorical levels keep their declared category order and
-        everything else is sorted, so the table does not depend on the row order.
+        everything else is sorted, numbers by value, so the table does not depend
+        on the row order. A level that shares its name with another column of the
+        table, such as ``Overall``, has an underscore added.
         Records whose group value is missing get a ``Missing`` column, so the
         group sizes always sum to the overall ``N``.
     digits : int
@@ -120,20 +127,26 @@ def summary_table(data, vars=None, group=None, digits=1, missing=True,
 
     # One sub-frame per output column: the whole data plus, if grouping, a split.
     columns = {"Overall": data}
+    taken = {"variable", "statistic", "Overall"}
     if group is not None:
+        # Codes stored as floats, as a missing value leaves them, are labelled
+        # as whole numbers.
+        codes = data[group]
+        if is_float_dtype(codes) and _whole_numbers(codes.dropna()):
+            codes = codes.astype("Int64")
         # _levels rather than first-appearance order, the same helper the level
         # rows use: a categorical keeps its declared category order and anything
         # else is sorted, so shuffling the rows cannot reorder the table.
-        for lvl in _levels(data[group]):
-            columns[str(lvl)] = data[data[group] == lvl]
+        for lvl in _levels(codes):
+            name = _free_name(str(lvl), taken)
+            taken.add(name)
+            columns[name] = data[(codes == lvl).fillna(False).astype(bool)]
         # Records with no group value need a column of their own. Without one
         # they fall out of every group while Overall still counts them, so the
         # group sizes stop summing to N with nothing to say why.
         if data[group].isna().any():
-            na_name = "Missing"
-            while na_name in columns:  # a level may itself be called "Missing"
-                na_name += "_"
-            columns[na_name] = data[data[group].isna()]
+            # A level may itself be called "Missing".
+            columns[_free_name("Missing", taken)] = data[data[group].isna()]
     col_names = list(columns.keys())
 
     def num_cell(v):
@@ -184,7 +197,7 @@ def summary_table(data, vars=None, group=None, digits=1, missing=True,
             for name in col_names:
                 row[name] = num_cell(columns[name][v].dt.total_seconds() / size)
             rows.append(row)
-        elif is_numeric_dtype(col):
+        elif is_numeric_dtype(col) and not is_bool_dtype(col):
             row = {"variable": v, "statistic": "Mean (SD)"}
             for name in col_names:
                 row[name] = num_cell(columns[name][v])
@@ -202,8 +215,10 @@ def summary_table(data, vars=None, group=None, digits=1, missing=True,
             rows.append(row)
 
     out = pd.DataFrame(rows, columns=["variable", "statistic"] + col_names)
-    # Blank the repeated variable name so each variable reads as one block.
-    out.loc[out["variable"].duplicated(), "variable"] = ""
+    # Blank the repeated variable name so each variable reads as one block. The
+    # sample-size row stands apart, since a variable can also be called N.
+    repeated = out["variable"].iloc[1:].duplicated()
+    out.loc[repeated.index[repeated], "variable"] = ""
     return out
 
 
@@ -261,8 +276,10 @@ def _levels(col):
     """Return a column's category levels in a stable, sensible order.
 
     Categoricals keep their declared category order. Everything else is sorted,
-    so the table is reproducible.
+    numbers by value and the rest as text, so the table is reproducible.
     """
     if isinstance(col.dtype, pd.CategoricalDtype):
         return list(col.cat.categories)
+    if is_numeric_dtype(col):
+        return sorted(col.dropna().unique())
     return sorted(col.dropna().unique(), key=str)

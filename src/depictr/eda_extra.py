@@ -23,6 +23,7 @@ from plotnine import (
     theme,
 )
 
+from ._checks import _select_columns
 from ._groups import _group_scales, _prepare_group
 from .compose import arrange_plots
 from .palette import BRAND
@@ -151,8 +152,9 @@ def explore_pairs(data, cols=None, title=None):
     >>> p = dp.explore_pairs(cy, cols=["rainfall", "fertiliser", "yield"])
     """
     if cols is None:
-        cols = list(data.select_dtypes("number").columns)
+        cols = list(_select_columns(data, None).columns)
     else:
+        cols = [cols] if isinstance(cols, str) else list(cols)
         missing = [c for c in cols if c not in data.columns]
         if missing:
             raise KeyError(f"not column(s) of `data`: {missing}")
@@ -160,6 +162,9 @@ def explore_pairs(data, cols=None, title=None):
         raise ValueError("explore_pairs needs at least two numeric columns.")
     cols = cols[:_MAX_PAIRS_COLS]
     n = len(cols)
+    # aes() reads a name such as 0 as the constant, so the names become text.
+    data = data[cols].rename(columns=str)
+    cols = list(data.columns)
 
     # Axis titles and tick labels belong only on the outer edge, so the inner
     # cells carry no repeated axes and the variable names sit on the left and

@@ -10,6 +10,7 @@ from __future__ import annotations
 import numbers
 import warnings
 
+import numpy as np
 import pandas as pd
 from pandas.api.types import is_bool_dtype, is_numeric_dtype
 from plotnine import (
@@ -30,10 +31,12 @@ from plotnine import (
     scale_fill_gradientn,
     scale_fill_manual,
     scale_y_continuous,
+    scale_y_reverse,
     theme,
 )
 
-from ._groups import _MAX_NUMERIC_GROUPS, _group_scales, _prepare_group
+from ._checks import _is_constant, _select_columns
+from ._groups import _MAX_NUMERIC_GROUPS, _free_name, _group_scales, _prepare_group
 from .audit import _legible_text_colour
 from .palette import ACCENT, BRAND, depictr_palette
 from .theme import (
@@ -171,7 +174,7 @@ def explore_categorical(data, x, group=None, proportion=True, title=None):
         The categorical column. A numeric column is accepted only when it has
         at most 20 distinct values, such as a 0/1 coding or a Likert item. A
         continuous one would be drawn as one bar per value, so it raises
-        ``ValueError``.
+        ``ValueError``. Rows with a missing category are not counted.
     group : str, optional
         A second categorical column mapped to fill, drawn side by side. A
         numeric code counts as a group, but a numeric column with more than 20
@@ -208,11 +211,14 @@ def explore_categorical(data, x, group=None, proportion=True, title=None):
                 "`explore_distribution()` instead, or convert it to a "
                 "categorical first."
             )
+    data = data.dropna(subset=[x])
     if group:
-        # Rows missing x are not counted, so they are left out before the
-        # groups are formed, and the levels are those of the rows counted.
-        data, levels, palette = _prepare_group(data.dropna(subset=[x]), group)
-        counts = data.groupby([group, x], observed=True).size().rename("n")
+        # Rows missing x were left out before the groups are formed, so the
+        # levels are those of the rows counted.
+        data, levels, palette = _prepare_group(data, group)
+        n = _free_name("n", [group, x])
+        value = _free_name("value", [group, x])
+        counts = data.groupby([group, x], observed=True).size().rename(n)
         # A category that a group never takes has no row, and plotnine then
         # gives the other group's bar the whole width of the category, where it
         # reads as a total. Each such cell is counted as zero, as the R twin's
@@ -224,11 +230,11 @@ def explore_categorical(data, x, group=None, proportion=True, title=None):
         counts[group] = pd.Categorical(counts[group], categories=levels)
         counts[x] = counts[x].astype(data[x].dtype)
         if proportion:
-            group_total = counts.groupby(group, observed=True)["n"].transform("sum")
-            counts["value"] = counts["n"] / group_total
+            group_total = counts.groupby(group, observed=True)[n].transform("sum")
+            counts[value] = counts[n] / group_total
         else:
-            counts["value"] = counts["n"]
-        p = (ggplot(counts, aes(x=x, y="value", fill=group))
+            counts[value] = counts[n]
+        p = (ggplot(counts, aes(x=x, y=value, fill=group))
              + geom_bar(stat="identity", position="dodge")
              + _group_scales(palette, ("fill",)))
         y_lab = "Proportion" if proportion else "Count"
@@ -287,7 +293,7 @@ def correlation_heatmap(data, cols=None, method="pearson", show_values=True,
     if (isinstance(digits, bool) or not isinstance(digits, numbers.Integral)
             or digits < 0):
         raise ValueError("`digits` must be a whole number of 0 or more.")
-    num = data[cols] if cols else data.select_dtypes("number")
+    num = _select_columns(data, cols)
     # Text cannot be correlated, and a datetime would be correlated as the
     # integers that store it. The wording is that of the R twin's
     # correlation_heatmap().
@@ -299,8 +305,9 @@ def correlation_heatmap(data, cols=None, method="pearson", show_values=True,
         )
     # A correlation is undefined for a constant column, so pandas fills the
     # whole row and column with NaN, which the labels would print as the
-    # literal string "nan". Drop those columns and say so.
-    const = [c for c in num.columns if num[c].dropna().nunique() < 2]
+    # literal string "nan". A column that is constant but for rounding error
+    # correlates by its rounding errors. Drop those columns and say so.
+    const = [c for c in num.columns if _is_constant(num[c])]
     if const:
         warnings.warn(
             "correlation_heatmap(): dropping zero-variance column(s): "
@@ -315,8 +322,10 @@ def correlation_heatmap(data, cols=None, method="pearson", show_values=True,
         raise ValueError("Need at least two numeric columns to compute correlations.")
     corr = num.corr(method=method)
     order = list(corr.columns)
-    long = corr.reset_index().melt(id_vars="index", var_name="var2",
-                                   value_name="r").rename(columns={"index": "var1"})
+    # Built cell by cell, whatever the columns and their axis are called.
+    long = pd.DataFrame({"var1": order * len(order),
+                         "var2": [c for c in order for _ in order],
+                         "r": corr.to_numpy().ravel()})
     long["var1"] = pd.Categorical(long["var1"], categories=order, ordered=True)
     long["var2"] = pd.Categorical(long["var2"], categories=order[::-1], ordered=True)
     fill_scale = scale_fill_gradientn(
@@ -351,7 +360,8 @@ def missingness_map(data, sort=True, legend_inside=False, title=None):
     """Tile map of missing values, one column per variable and one row per record.
 
     Variables are ordered from most to least missing, so the columns with the
-    most missing values are on the left. The percentage missing is shown in
+    most missing values are on the left. The first record is at the top, as in the
+    data. The percentage missing is shown in
     each axis label.
 
     Parameters
@@ -383,12 +393,17 @@ def missingness_map(data, sort=True, legend_inside=False, title=None):
     frac = miss.mean()
     order = list(frac.sort_values(ascending=False).index) if sort else list(data.columns)
     labels = {c: f"{c} ({frac[c] * 100:.0f}%)" for c in order}
-    long = (miss[order].reset_index(names="row")
-            .melt(id_vars="row", var_name="variable", value_name="missing"))
+    # The records are numbered by position. An index can repeat a label, as after
+    # pd.concat(), and two records would then share one row of the map.
+    cells = miss[order].to_numpy()
+    long = pd.DataFrame({
+        "row": np.tile(np.arange(len(cells)), len(order)),
+        "variable": pd.Categorical.from_codes(
+            np.repeat(np.arange(len(order)), len(cells)),
+            categories=[labels[c] for c in order], ordered=True),
+        "missing": cells.ravel(order="F"),
+    })
     long["status"] = long["missing"].map({True: "Missing", False: "Present"})
-    long["variable"] = pd.Categorical(long["variable"].map(labels),
-                                      categories=[labels[c] for c in order],
-                                      ordered=True)
     overall = miss.to_numpy().mean()
     p = (
         ggplot(long, aes(x="variable", y="row", fill="status"))
@@ -397,6 +412,7 @@ def missingness_map(data, sort=True, legend_inside=False, title=None):
                             name=None)
         + labs(x="", y="Record",
                title=title or f"{overall * 100:.1f}% of all values are missing")
+        + scale_y_reverse()
         + theme_depictr(grid="none")
         + theme(axis_text_x=element_text(rotation=45, ha="right"))
     )
