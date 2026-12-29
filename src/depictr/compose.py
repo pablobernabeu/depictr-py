@@ -307,8 +307,8 @@ def save_plot(plot, filename, width: float = 7, height: float = 4.5,
     Nature. Guide to preparing final artwork.
     https://www.nature.com/documents/nature-final-artwork.pdf
 
-    Nature research figure guide. Preparing figures: Our specifications.
-    https://research-figure-guide.nature.com/figures/preparing-figures-our-specifications/
+    Nature. Final submission.
+    https://www.nature.com/nature/for-authors/final-submission
 
     PLOS ONE. Figures. https://journals.plos.org/plosone/s/figures
 
