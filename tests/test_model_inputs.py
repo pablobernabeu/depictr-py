@@ -57,6 +57,22 @@ def test_interaction_levels_follow_the_declared_order():
     assert list(q.data["dose"].cat.categories) == ["1", "2", "10"]
 
 
+def test_a_continuous_group_is_refused():
+    # Twenty values are the most that a numeric group may hold. A column that
+    # the formula wraps in C() is a category, however many values it holds.
+    d = pd.DataFrame({"x": np.arange(84.0), "few": np.resize(np.arange(20.0), 84),
+                      "many": np.resize(np.arange(21.0), 84)})
+    d["y"] = d["x"] + d["many"] + np.sin(d["x"])
+    model = smf.ols("y ~ x + few + many", d).fit()
+    with pytest.raises(ValueError, match=r"`group` \(many\) is numeric with 21 distinct "
+                                         "values; it looks continuous"):
+        dp.interaction_plot(model, "x", "many", n=2)
+    p = dp.interaction_plot(model, "x", "few", n=2)
+    assert p.data["few"].nunique() == 20
+    p = dp.interaction_plot(smf.ols("y ~ x + C(many)", d).fit(), "x", "many", n=2)
+    assert p.data["many"].nunique() == 21
+
+
 @pytest.mark.parametrize("name", ["fit", "lower", "upper"])
 def test_a_predictor_may_be_named_after_a_prediction_column(name):
     d = CY.rename(columns={"fertiliser": name, "yield": "y"})

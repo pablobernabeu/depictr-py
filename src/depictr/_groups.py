@@ -55,6 +55,22 @@ def _with_levels(values, levels, ordered: bool = False):
     return pd.Categorical(values.astype(object), categories=levels, ordered=ordered)
 
 
+def _refuse_continuous_group(values, group):
+    """Refuse a numeric group with more than 20 distinct values.
+
+    One group per value of a continuous variable is never what was meant. A
+    boolean is a category, although pandas counts it as numeric.
+    """
+    if is_numeric_dtype(values) and not is_bool_dtype(values):
+        n_distinct = values.dropna().nunique()
+        if n_distinct > _MAX_NUMERIC_GROUPS:
+            raise ValueError(
+                f"`group` ({group}) is numeric with {n_distinct} distinct "
+                "values; it looks continuous, not categorical. Bin it, or "
+                "convert it to a categorical first."
+            )
+
+
 def _prepare_group(data, group):
     """Prepare the grouping column of a grouped plot.
 
@@ -89,14 +105,7 @@ def _prepare_group(data, group):
     if group not in data.columns:
         raise KeyError(f"{group!r} is not a column of `data`.")
     values = data[group]
-    if is_numeric_dtype(values) and not is_bool_dtype(values):
-        n_distinct = values.dropna().nunique()
-        if n_distinct > _MAX_NUMERIC_GROUPS:
-            raise ValueError(
-                f"`group` ({group}) is numeric with {n_distinct} distinct "
-                "values; it looks continuous, not categorical. Bin it, or "
-                "convert it to a categorical first."
-            )
+    _refuse_continuous_group(values, group)
     missing = values.isna().to_numpy()
     if len(values) and missing.all():
         raise ValueError("`group` is missing for every observation.")

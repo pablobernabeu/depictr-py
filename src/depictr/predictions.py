@@ -36,7 +36,7 @@ from plotnine import (
 )
 
 from ._checks import _check_conf_level
-from ._groups import _free_name, _whole_numbers
+from ._groups import _free_name, _refuse_continuous_group, _whole_numbers
 from .palette import BRAND
 from .tables import _levels
 from .terms import (
@@ -435,6 +435,10 @@ def interaction_plot(model, x, group, conf_level: float = 0.95, n: int = 100,
         The categorical predictor whose levels are drawn as separate lines, in
         a categorical's declared order and otherwise sorted, as in the R
         package. A level that occurs only in rows the fit dropped is not drawn.
+        A numeric predictor gives one line per distinct value, where the R
+        function draws one with more than three values at its 10th, 50th and
+        90th percentiles. One with more than 20 values looks continuous and
+        raises ``ValueError``, unless the formula wraps it in ``C()``.
     conf_level : float
         Confidence level for the bands, a single number strictly between 0
         and 1.
@@ -470,6 +474,8 @@ def interaction_plot(model, x, group, conf_level: float = 0.95, n: int = 100,
     categorical = _categorical_columns(model, frame, predictors)
     if x in categorical:
         raise TypeError(f"interaction_plot needs a numeric x; {x!r} is not.")
+    if group not in categorical:
+        _refuse_continuous_group(frame[group], group)
     _check_grid_terms(model, frame, predictors)
 
     others = [c for c in predictors if c not in (x, group)]

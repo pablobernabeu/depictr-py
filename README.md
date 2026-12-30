@@ -275,7 +275,10 @@ half-eye density, which R draws by default when ggdist is installed, and it has
 none of R's `style`, `widths`, `rope` or `pd`. `frequentist_bayesian_plot`
 draws every term on one shared axis, where the R function gives each term a
 panel and an x-axis of its own by default. `effects_plot` draws no rug of the
-observed values, which the R function adds by default. `power_curve_plot` reads
+observed values, which the R function adds by default. `interaction_plot` draws
+one line per value of a numeric `group` and refuses one with more than 20
+values, where the R function draws a numeric moderator of more than three values
+at its 10th, 50th and 90th percentiles. `power_curve_plot` reads
 the same tables as the R function, pilotr's included, but it has no `x_lab`,
 `x_breaks` or `x_expand`, and there is no simr object to read.
 

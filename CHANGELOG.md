@@ -48,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   happened to be a level, held the wrong one.
 - `interaction_plot()` keeps the declared order of a categorical `group` and
   sorts numeric levels by value, so its colours match those of the R package.
+- `interaction_plot()` refuses a numeric `group` with more than 20 distinct
+  values, as the other grouped plots do, where it drew a line for each. `C()`
+  in the formula makes it a category.
 - `effects_plot()` and `interaction_plot()` accept a predictor called `fit`,
   `lower` or `upper`, and refuse a result whose predictions they cannot read,
   such as a `Logit`, with a message that says what to fit.
