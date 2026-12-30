@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `correlation_heatmap()` drops a column that is constant up to rounding error,
   which could show a correlation of -1.07, and takes the result of
   `reset_index()` or `pivot()`.
+- `correlation_heatmap()` labels the Pearson correlations of a column with an
+  infinite value `n/a`, and Spearman's and Kendall's rank such a value above or
+  below the others, as the R function does. The record was left out without a
+  warning.
 - `explore_pairs()` draws columns whose names are integers, as in a data frame
   made from an array. Each panel showed a single dot.
 - `explore_categorical()`, `explore_bivariate()` and `group_comparison_plot()`
@@ -100,6 +104,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `dendrogram_plot()` treat a column that is constant up to rounding error,
   such as the totals of proportions, as constant, where they scaled it to unit
   variance.
+- The same five functions refuse a column with an infinite value by name, as in
+  R, where they stopped with an error about missing values or distances.
 - The same five functions, `correlation_heatmap()` and `explore_pairs()` take
   an Index, an array or a tuple as `cols` and leave duration columns out of the
   default columns. An empty `cols` is refused, where it meant every numeric

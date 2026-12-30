@@ -463,6 +463,22 @@ def test_a_column_constant_up_to_rounding_leaves_the_plots_unchanged():
                                   dendrogram_plot(noisy).data)
 
 
+@pytest.mark.parametrize(
+    "plot", [pca_plot, scree_plot, cluster_plot, dendrogram_plot, silhouette_plot])
+def test_an_infinite_value_is_refused_by_column(plot):
+    if plot is not dendrogram_plot:
+        pytest.importorskip("sklearn", reason="the plot delegates to scikit-learn")
+    frame = crop_yield()[["rainfall", "fertiliser", "yield"]]
+    frame.loc[0, "rainfall"] = np.nan
+    frame.loc[[0, 1], "fertiliser"] = np.inf
+    frame.loc[2, "yield"] = -np.inf
+    message = rf"^{plot.__name__}\(\): infinite value\(s\) in column\(s\): "
+    with pytest.raises(ValueError, match=message + "fertiliser, yield\\.$"):
+        plot(frame)
+    # The row with a missing value has left the analysis, infinite value and all.
+    plot(frame.drop([1, 2]))
+
+
 def test_silhouette_plot():
     pytest.importorskip("sklearn", reason="silhouettes delegate to scikit-learn")
     assert _builds(silhouette_plot(WB, cols=NUM, k=3, title="Silhouette"))

@@ -265,7 +265,8 @@ def correlation_heatmap(data, cols=None, method="pearson", show_values=True,
         observations, as the R package's default ``use =
         "pairwise.complete.obs"`` computes it. Spearman's and Kendall's
         coefficients measure monotone association, which suits skewed or
-        ordinal data. Kendall's is tau-b, as in R's ``cor()``.
+        ordinal data. Kendall's is tau-b, as in R's ``cor()``. Both place an
+        infinite value above or below every other, as R does.
     show_values : bool
         Whether to label each cell with its correlation.
     digits : int
@@ -276,7 +277,8 @@ def correlation_heatmap(data, cols=None, method="pearson", show_values=True,
     -------
     plotnine.ggplot
         Zero-variance columns are dropped with a warning, and any correlation
-        that remains undefined is labelled ``n/a`` rather than left blank.
+        that remains undefined is labelled ``n/a`` rather than left blank. So are
+        the Pearson correlations of a column with an infinite value.
 
     Examples
     --------
@@ -320,7 +322,18 @@ def correlation_heatmap(data, cols=None, method="pearson", show_values=True,
     # and message.
     if num.shape[1] < 2:
         raise ValueError("Need at least two numeric columns to compute correlations.")
+    # pandas leaves a record with an infinite value out without a word. R's
+    # cor() gives no Pearson correlation for two columns that share such a
+    # record, and the rank methods place the value above or below the others,
+    # as rank() does.
+    values = num.to_numpy(dtype=float, na_value=np.nan)
+    infinite = np.isinf(values)
+    if infinite.any() and method != "pearson":
+        num = pd.DataFrame(values, columns=num.columns).rank()
     corr = num.corr(method=method)
+    if infinite.any() and method == "pearson":
+        shared = infinite.T.astype(int) @ (~np.isnan(values)).astype(int) > 0
+        corr = corr.mask(shared | shared.T)
     order = list(corr.columns)
     # Built cell by cell, whatever the columns and their axis are called.
     long = pd.DataFrame({"var1": order * len(order),

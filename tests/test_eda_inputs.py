@@ -126,6 +126,25 @@ def test_correlations_survive_reset_index_and_a_named_columns_axis():
                 assert r[a, b] == pytest.approx(want.loc[a, b])
 
 
+@pytest.mark.parametrize("method, ab, ac, bc", [
+    ("pearson", np.nan, 0.8, 0.328798), ("spearman", 31 / 35, 0.8, 0.3),
+    ("kendall", 11 / 15, 0.6, 0.2)])
+def test_an_infinite_value_is_correlated_as_in_r(method, ab, ac, bc):
+    # The figures are those of R's cor(use = "pairwise.complete.obs"). The record
+    # with the infinite value was left out without a word. c has no value beside
+    # it, so the correlation of a and c is defined.
+    d = pd.DataFrame({"a": [1, 2, 3, 4, 5, np.inf], "b": [2, 1, 4, 3, 6, 100],
+                      "c": [1, 3, 2, 5, 4, np.nan]})
+    own = np.nan if method == "pearson" else 1
+    for data, sign in ((d, 1), (d.assign(a=-d["a"]), -1),
+                       (d.astype({"b": "Int64"}), 1)):
+        p = dp.correlation_heatmap(data, method=method)
+        got = p.data["r"].to_numpy().reshape(3, 3)
+        want = [[own, sign * ab, sign * ac], [sign * ab, 1, bc], [sign * ac, bc, 1]]
+        np.testing.assert_allclose(got, want, atol=1e-6)
+        assert p.data["label"].iloc[0] == ("n/a" if method == "pearson" else "1.00")
+
+
 def test_a_column_constant_up_to_rounding_is_dropped():
     d = pd.DataFrame({"a": [1.0, 2, 3, 5], "k": [0.1 + 0.2, 0.3, 0.3, 0.3],
                       "c": [3.0, 1, 2, 5], "tiny": [1e-9, 3e-9, 2e-9, 4e-9]})

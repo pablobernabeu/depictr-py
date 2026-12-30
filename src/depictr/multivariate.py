@@ -57,16 +57,26 @@ def _require_scipy():
         ) from exc
 
 
-def _numeric_frame(data, cols):
+def _numeric_frame(data, cols, what):
     """Select numeric columns and drop rows with any missing value.
 
     PCA and clustering have no natural handling of missing data, so rows with an
     ``NA`` in any of the selected columns are dropped (complete-case analysis).
+    An infinite value in the rows that remain has no distance to the others, so
+    it is refused by column, in the words of the R twin. ``what`` is the name of
+    the calling function.
     """
     num = _select_columns(data, cols)
     if num.shape[1] < 2:
         raise ValueError("Need at least two numeric columns for a multivariate plot.")
-    return num.dropna()
+    num = num.dropna()
+    infinite = np.isinf(num.to_numpy(dtype=float)).any(axis=0)
+    if infinite.any():
+        raise ValueError(
+            f"{what}(): infinite value(s) in column(s): "
+            f"{', '.join(str(c) for c in num.columns[infinite])}."
+        )
+    return num
 
 
 def _standardise(num):
@@ -135,7 +145,7 @@ def pca_plot(data, cols=None, group=None, title=None):
         If ``group`` is not a column of ``data``.
     ValueError
         If ``group`` is numeric with more than 20 distinct values, which looks
-        continuous.
+        continuous, or a column to decompose holds an infinite value.
 
     Notes
     -----
@@ -167,7 +177,7 @@ def pca_plot(data, cols=None, group=None, title=None):
 
     # A numeric group is a code, not one of the variables to decompose.
     candidates = data.drop(columns=group) if group and cols is None else data
-    num = _numeric_frame(candidates, cols)
+    num = _numeric_frame(candidates, cols, "pca_plot")
     X = _standardise(num)
     pca = PCA(n_components=2)
     scores = pca.fit_transform(X)
@@ -241,7 +251,7 @@ def scree_plot(data, cols=None, title=None):
     an overlaid line and points give the running cumulative proportion. Both share
     the (0, 1) y-axis. The columns used are standardised and rows with a
     missing value in any of them are dropped, as in
-    [`pca_plot`][depictr.pca_plot].
+    [`pca_plot`][depictr.pca_plot]. An infinite value raises ``ValueError``.
 
     Parameters
     ----------
@@ -263,7 +273,7 @@ def scree_plot(data, cols=None, title=None):
     _require_sklearn()
     from sklearn.decomposition import PCA
 
-    num = _numeric_frame(data, cols)
+    num = _numeric_frame(data, cols, "scree_plot")
     X = _standardise(num)
     pca = PCA().fit(X)
     var = pca.explained_variance_ratio_
@@ -327,7 +337,8 @@ def cluster_plot(data, cols=None, k=3, title=None, clusters=None):
     Raises
     ------
     ValueError
-        If ``clusters`` does not have one entry per row of ``data``.
+        If ``clusters`` does not have one entry per row of ``data``, or a column
+        used holds an infinite value.
 
     Notes
     -----
@@ -360,7 +371,7 @@ def cluster_plot(data, cols=None, k=3, title=None, clusters=None):
         # The R twin's wording.
         raise ValueError("`clusters` must have one entry per row of `data`.")
 
-    num = _numeric_frame(data, cols)
+    num = _numeric_frame(data, cols, "cluster_plot")
     X = _standardise(num)
     pca = PCA(n_components=2).fit(X)
     scores = pca.transform(X)
@@ -413,7 +424,8 @@ def dendrogram_plot(data, cols=None, method="ward", title=None):
     other figures. Leaves are not labelled, since the intent is to read
     the overall merge structure rather than individual observations. The
     columns used are standardised, rows with a missing value in any of them
-    are dropped and the linkage is computed on Euclidean distances.
+    are dropped and the linkage is computed on Euclidean distances. An infinite
+    value raises ``ValueError``.
 
     Parameters
     ----------
@@ -438,7 +450,7 @@ def dendrogram_plot(data, cols=None, method="ward", title=None):
     _require_scipy()
     from scipy.cluster.hierarchy import dendrogram, linkage
 
-    num = _numeric_frame(data, cols)
+    num = _numeric_frame(data, cols, "dendrogram_plot")
     X = _standardise(num)
     Z = linkage(X, method=method)
     # no_plot returns the drawing coordinates without touching matplotlib.
@@ -472,7 +484,8 @@ def silhouette_plot(data, cols=None, k=3, title=None):
     observation is drawn as a horizontal bar, sorted within its cluster and
     coloured by cluster. A dashed reference line marks the mean silhouette width,
     a summary of how well separated the clusters are. Rows with a
-    missing value in any of the columns used are dropped.
+    missing value in any of the columns used are dropped, and an infinite value
+    raises ``ValueError``.
 
     Parameters
     ----------
@@ -497,7 +510,7 @@ def silhouette_plot(data, cols=None, k=3, title=None):
     from sklearn.cluster import KMeans
     from sklearn.metrics import silhouette_samples
 
-    num = _numeric_frame(data, cols)
+    num = _numeric_frame(data, cols, "silhouette_plot")
     X = _standardise(num)
     labels = KMeans(n_clusters=k, n_init=10, random_state=0).fit_predict(X)
     widths = silhouette_samples(X, labels)
