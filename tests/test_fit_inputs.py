@@ -141,6 +141,32 @@ def test_a_confusion_matrix_takes_any_class_label(labels):
     assert cells == {(a, a): 2, (a, b): 1, (b, a): 1, (b, b): 0}
 
 
+@pytest.mark.parametrize("missing", [np.nan, None, pd.NA])
+@pytest.mark.parametrize("labels", [(0, 1), ("no", "yes")])
+def test_a_confusion_matrix_refuses_a_missing_class_by_name(labels, missing):
+    pytest.importorskip("sklearn")
+    a, b = labels
+    whole, broken = [a, b, a, b], [a, b, a, missing]
+    with pytest.raises(ValueError, match="`y_true` holds a missing value"):
+        dp.confusion_matrix_plot(broken, whole)
+    with pytest.raises(ValueError, match="`y_pred` holds a missing value"):
+        dp.confusion_matrix_plot(pd.Series(whole), pd.Series(broken, dtype=object))
+    with pytest.raises(ValueError, match="`y_true` holds a missing value"):
+        dp.confusion_matrix_plot(pd.Categorical(broken, categories=[a, b]), whole)
+
+
+@pytest.mark.parametrize("plot", [
+    dp.roc_curve_plot, dp.pr_curve_plot, dp.calibration_plot, dp.gain_plot,
+    dp.lift_plot, dp.threshold_plot])
+def test_the_curves_refuse_a_missing_outcome_or_score(plot):
+    pytest.importorskip("sklearn")
+    y, score = [0, 1, 0, 1, 1, 0], [0.1, 0.8, 0.4, 0.6, 0.3, 0.2]
+    with pytest.raises(ValueError, match="y_true"):
+        plot([0, 1, 0, 1, np.nan, 0], score)
+    with pytest.raises(ValueError, match="NaN|y_score"):
+        plot(y, [0.1, 0.8, np.nan, 0.6, 0.3, 0.2])
+
+
 # --- point areas ------------------------------------------------------------
 
 

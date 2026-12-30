@@ -237,9 +237,11 @@ def roc_curve_plot(y_true, y_score, title=None):
         Binary outcomes, coded 0/1, as booleans or as a categorical with two
         categories, whose last category is the positive class, as in the R
         package. Both classes must be present: with only one, the true or false
-        positive rate has no denominator and the AUC is undefined.
+        positive rate has no denominator and the AUC is undefined. A missing
+        outcome raises ``ValueError``.
     y_score : array-like
-        Predicted scores or probabilities for the positive class.
+        Predicted scores or probabilities for the positive class. A missing
+        score raises ``ValueError``.
     title : str, optional
 
     Returns
@@ -284,9 +286,11 @@ def pr_curve_plot(y_true, y_score, title=None):
         Binary outcomes, coded 0/1, as booleans or as a categorical with two
         categories, whose last category is the positive class, as in the R
         package. Both classes must be present: with only one, precision or
-        recall has no denominator and the average precision is undefined.
+        recall has no denominator and the average precision is undefined. A
+        missing outcome raises ``ValueError``.
     y_score : array-like
-        Predicted scores or probabilities for the positive class.
+        Predicted scores or probabilities for the positive class. A missing
+        score raises ``ValueError``.
     title : str, optional
 
     Returns
@@ -331,7 +335,8 @@ def confusion_matrix_plot(y_true, y_pred, normalise=None, title=None):
     Parameters
     ----------
     y_true, y_pred : array-like
-        True and predicted labels.
+        True and predicted labels. A missing one raises ``ValueError``, where
+        the R function drops the case with a message.
     normalise : {None, "true", "pred", "all"}
         Passed to scikit-learn's ``confusion_matrix(normalize=...)``.
     title : str, optional
@@ -349,6 +354,15 @@ def confusion_matrix_plot(y_true, y_pred, normalise=None, title=None):
     >>> p = dp.confusion_matrix_plot(ct["adverse_event"], (score > 0.6).astype(int))
     """
     m = _require_sklearn()
+    # A missing class has no place in the order of the labels, and scikit-learn
+    # refuses one without naming the argument that holds it.
+    for name, values in (("y_true", y_true), ("y_pred", y_pred)):
+        if pd.Series(values).isna().any():
+            raise ValueError(
+                f"`{name}` holds a missing value. A confusion matrix needs a "
+                "true and a predicted class for every case, so drop incomplete "
+                "cases first."
+            )
     labels = sorted(pd.unique(pd.concat([pd.Series(y_true), pd.Series(y_pred)])))
     cm = m.confusion_matrix(y_true, y_pred, labels=labels, normalize=normalise)
     # Built cell by cell, so that no class label becomes a column name.

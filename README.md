@@ -294,7 +294,8 @@ overlay several models given as a named list, and its gains chart adds a
 perfect-model line. `roc_curve_plot` has neither the confidence band nor the
 Youden point that R's `ci` and `youden` add. `threshold_plot` marks no
 threshold, where the R function marks the Youden and maximum-F1 thresholds by
-default.
+default. All the classification plots refuse a missing outcome, score or class,
+where the R functions drop such cases with a message.
 
 Among the multivariate plots, `cluster_plot` draws neither the convex hulls nor
 the centroid labels that the R function adds by default. `dendrogram_plot`

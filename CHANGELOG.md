@@ -81,7 +81,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `survival_plot()` gives the log-rank test the degrees of freedom of the
   groups still at risk at the first event, as R's `survdiff()` does. It also
   takes the groups as a `pd.Categorical` or a `CategoricalIndex`.
-- `confusion_matrix_plot()` accepts class labels such as 'true' and 'count'.
+- `confusion_matrix_plot()` accepts class labels such as 'true' and 'count'. It
+  refuses a missing class and names the argument that holds it, where a missing
+  text label gave an unrelated error.
 - `timeseries_plot()`, `decompose_plot()` and `seasonal_plot()` put a series
   with a datetime or period index in time order first, where unsorted dates
   gave a wrong moving average, decomposition or season. They drop observations
