@@ -125,16 +125,32 @@ def _outcome_and_score(y_true, y_score):
     """The outcome and the score as flat arrays, refusing a length mismatch.
 
     The curves pair each outcome with the score in the same position, so
-    vectors of different lengths have no pairing to plot.
+    vectors of different lengths have no pairing to plot. A missing score is
+    read as NaN, whichever marker a column of objects holds for it.
     """
     y_true = np.asarray(y_true).ravel()
-    y_score = np.asarray(y_score, dtype=float).ravel()
+    y_score = np.asarray(y_score).ravel()
+    if y_score.dtype == object:
+        y_score = np.where(pd.isna(y_score), np.nan, y_score)
+    y_score = y_score.astype(float)
     if len(y_true) != len(y_score):
         raise ValueError(
             "`y_true` and `y_score` must have the same length "
             f"({len(y_true)} and {len(y_score)})."
         )
     return y_true, y_score
+
+
+def _refuse_missing(needs, **arguments):
+    """Refuse a missing value, naming the argument that holds it.
+
+    ``needs`` says what the figure needs of every case. The R twin drops the
+    incomplete cases with a message.
+    """
+    for name, values in arguments.items():
+        if pd.isna(values).any():
+            raise ValueError(f"`{name}` holds a missing value. {needs}, so drop "
+                             "incomplete cases first.")
 
 
 def _gain_table(y_true, y_score):
@@ -156,15 +172,9 @@ def _gain_table(y_true, y_score):
     """
     y_true, y_score = _outcome_and_score(_binary_outcome(y_true), y_score)
     # A missing outcome would count as a negative, and each missing score would
-    # sort last as a run of its own, in the order of its row. The curves that
-    # scikit-learn computes and calibration_plot() refuse missing values too
-    # (the R twin drops such cases with a message).
-    for name, values in (("y_true", y_true), ("y_score", y_score)):
-        if pd.isna(values).any():
-            raise ValueError(
-                f"`{name}` holds a missing value. Gains/lift need an outcome and "
-                "a score for every case, so drop incomplete cases first."
-            )
+    # sort last as a run of its own, in the order of its row.
+    _refuse_missing("Gains/lift need an outcome and a score for every case",
+                    y_true=y_true, y_score=y_score)
     n_pos = _positive_count(y_true,
                             "Gains/lift need both positive and negative outcomes.")
     order = np.argsort(-y_score, kind="stable")
@@ -257,7 +267,9 @@ def roc_curve_plot(y_true, y_score, title=None):
     >>> p = dp.roc_curve_plot(ct["adverse_event"], score)
     """
     m = _require_sklearn()
-    y_true = _binary_outcome(y_true)
+    y_true, y_score = _outcome_and_score(_binary_outcome(y_true), y_score)
+    _refuse_missing("ROC needs an outcome and a score for every case",
+                    y_true=y_true, y_score=y_score)
     _positive_count(y_true, "ROC needs both positive and negative outcomes.")
     fpr, tpr, _ = m.roc_curve(y_true, y_score)
     auc = m.auc(fpr, tpr)
@@ -306,7 +318,9 @@ def pr_curve_plot(y_true, y_score, title=None):
     >>> p = dp.pr_curve_plot(ct["adverse_event"], score)
     """
     m = _require_sklearn()
-    y_true = _binary_outcome(y_true)
+    y_true, y_score = _outcome_and_score(_binary_outcome(y_true), y_score)
+    _refuse_missing("Precision-recall needs an outcome and a score for every case",
+                    y_true=y_true, y_score=y_score)
     _positive_count(y_true,
                     "Precision-recall needs both positive and negative outcomes.")
     precision, recall, _ = m.precision_recall_curve(y_true, y_score)
@@ -356,13 +370,8 @@ def confusion_matrix_plot(y_true, y_pred, normalise=None, title=None):
     m = _require_sklearn()
     # A missing class has no place in the order of the labels, and scikit-learn
     # refuses one without naming the argument that holds it.
-    for name, values in (("y_true", y_true), ("y_pred", y_pred)):
-        if pd.Series(values).isna().any():
-            raise ValueError(
-                f"`{name}` holds a missing value. A confusion matrix needs a "
-                "true and a predicted class for every case, so drop incomplete "
-                "cases first."
-            )
+    _refuse_missing("A confusion matrix needs a true and a predicted class for every case",
+                    y_true=pd.Series(y_true), y_pred=pd.Series(y_pred))
     labels = sorted(pd.unique(pd.concat([pd.Series(y_true), pd.Series(y_pred)])))
     cm = m.confusion_matrix(y_true, y_pred, labels=labels, normalize=normalise)
     # Built cell by cell, so that no class label becomes a column name.
@@ -691,13 +700,8 @@ def threshold_plot(y_true, y_score, title=None):
     y_true, y_score = _outcome_and_score(_binary_outcome(y_true), y_score)
     # A missing score would rank as a run of its own and a missing outcome
     # would count as neither class, so the cumulative counts need both.
-    for name, values in (("y_true", y_true), ("y_score", y_score)):
-        if pd.isna(values).any():
-            raise ValueError(
-                f"`{name}` holds a missing value. A threshold sweep needs an "
-                "outcome and a score for every case, so drop incomplete cases "
-                "first."
-            )
+    _refuse_missing("A threshold sweep needs an outcome and a score for every case",
+                    y_true=y_true, y_score=y_score)
     _positive_count(y_true,
                     "A threshold sweep needs both positive and negative outcomes.")
     # Every distinct score, as in the R twin: the metrics change only at a

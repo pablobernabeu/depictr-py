@@ -161,10 +161,16 @@ def test_a_confusion_matrix_refuses_a_missing_class_by_name(labels, missing):
 def test_the_curves_refuse_a_missing_outcome_or_score(plot):
     pytest.importorskip("sklearn")
     y, score = [0, 1, 0, 1, 1, 0], [0.1, 0.8, 0.4, 0.6, 0.3, 0.2]
-    with pytest.raises(ValueError, match="y_true"):
-        plot([0, 1, 0, 1, np.nan, 0], score)
-    with pytest.raises(ValueError, match="NaN|y_score"):
-        plot(y, [0.1, 0.8, np.nan, 0.6, 0.3, 0.2])
+    for missing in (np.nan, None, pd.NA):
+        with pytest.raises(ValueError, match="`y_true` (holds a missing|must hold)"):
+            plot([0, 1, 0, 1, missing, 0], score)
+        with pytest.raises(ValueError, match="`y_score` (holds a missing|must hold)"):
+            plot(y, [0.1, 0.8, missing, 0.6, 0.3, 0.2])
+    with pytest.raises(ValueError, match="must have the same length"):
+        plot(y, score[:-1])
+    # A nullable column without a gap is read as numbers.
+    nullable = plot(pd.Series(y, dtype="Int64"), pd.Series(score, dtype="Float64"))
+    pd.testing.assert_frame_equal(nullable.data, plot(y, score).data)
 
 
 # --- point areas ------------------------------------------------------------

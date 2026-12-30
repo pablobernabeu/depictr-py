@@ -89,6 +89,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `confusion_matrix_plot()` accepts class labels such as 'true' and 'count'. It
   refuses a missing class and names the argument that holds it, where a missing
   text label gave an unrelated error.
+- `roc_curve_plot()` and `pr_curve_plot()` name the argument that holds a
+  missing value and refuse an outcome and a score of different lengths in the
+  words of the other curves. A score of `None` gave an unrelated error, and so
+  did one of `pd.NA` in all six curves.
 - `timeseries_plot()`, `decompose_plot()` and `seasonal_plot()` put a series
   with a datetime or period index in time order first, where unsorted dates
   gave a wrong moving average, decomposition or season. They drop observations
