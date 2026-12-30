@@ -118,7 +118,9 @@ def pca_plot(data, cols=None, group=None, title=None):
     arrow head. The axis labels report the percentage of variance each component
     explains. The columns used are standardised to zero mean and unit variance
     first, so the components are those of their correlation matrix, and rows
-    with a missing value in any of them are dropped.
+    with a missing value in any of them are dropped. A column that does not
+    vary is kept, with an arrow of no length and no share of the variance, where
+    the R function drops it with a message.
 
     Parameters
     ----------
@@ -251,7 +253,9 @@ def scree_plot(data, cols=None, title=None):
     an overlaid line and points give the running cumulative proportion. Both share
     the (0, 1) y-axis. The columns used are standardised and rows with a
     missing value in any of them are dropped, as in
-    [`pca_plot`][depictr.pca_plot]. An infinite value raises ``ValueError``.
+    [`pca_plot`][depictr.pca_plot]. A column that does not vary is kept and adds
+    a component that explains no variance, where the R function drops it with a
+    message. An infinite value raises ``ValueError``.
 
     Parameters
     ----------

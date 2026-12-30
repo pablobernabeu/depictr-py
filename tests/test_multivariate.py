@@ -456,7 +456,10 @@ def test_a_column_constant_up_to_rounding_leaves_the_plots_unchanged():
     assert (p.labels.x, p.labels.y) == (q.labels.x, q.labels.y)
     pd.testing.assert_frame_equal(p.layers[1]._data, q.layers[1]._data)
     assert q.layers[1]._data["xend"].iloc[-1] == 0
-    pd.testing.assert_frame_equal(scree_plot(exact).data, scree_plot(noisy).data)
+    scree = scree_plot(exact).data
+    pd.testing.assert_frame_equal(scree, scree_plot(noisy).data)
+    assert len(scree) == len(NUM) + 1
+    np.testing.assert_allclose(scree["variance"].iloc[-1], 0, atol=1e-12)
     pd.testing.assert_series_equal(cluster_plot(exact).clusters,
                                    cluster_plot(noisy).clusters)
     pd.testing.assert_frame_equal(dendrogram_plot(exact).data,

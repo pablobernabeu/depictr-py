@@ -300,10 +300,13 @@ threshold, where the R function marks the Youden and maximum-F1 thresholds by
 default. All the classification plots refuse a missing outcome, score or class,
 where the R functions drop such cases with a message.
 
-Among the multivariate plots, `cluster_plot` draws neither the convex hulls nor
-the centroid labels that the R function adds by default. `dendrogram_plot`
-merges clusters by Ward's method by default and labels no leaves, where the R
-function uses complete linkage and labels the leaves of any tree with 40 or fewer.
+Among the multivariate plots, `pca_plot` and `scree_plot` keep a column that
+does not vary, as an arrow of no length and a component of no variance, where
+the R functions drop it with a message. `cluster_plot` draws neither the convex
+hulls nor the centroid labels that the R function adds by default.
+`dendrogram_plot` merges clusters by Ward's method by default and labels no
+leaves, where the R function uses complete linkage and labels the leaves of any
+tree with 40 or fewer.
 `silhouette_plot` runs k-means for `k` clusters itself, where the R function
 draws the silhouettes of a clustering computed elsewhere, whose assignments it
 takes in `clusters`.
