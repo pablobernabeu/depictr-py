@@ -143,6 +143,10 @@ def test_an_infinite_value_is_correlated_as_in_r(method, ab, ac, bc):
         want = [[own, sign * ab, sign * ac], [sign * ab, 1, bc], [sign * ac, bc, 1]]
         np.testing.assert_allclose(got, want, atol=1e-6)
         assert p.data["label"].iloc[0] == ("n/a" if method == "pearson" else "1.00")
+    # A column of one infinite value alone has no correlation, itself included.
+    p = dp.correlation_heatmap(d.assign(a=np.inf), method=method)
+    np.testing.assert_allclose(p.data["r"], [np.nan] * 4 + [1, bc, np.nan, bc, 1],
+                               atol=1e-6)
 
 
 def test_a_column_constant_up_to_rounding_is_dropped():

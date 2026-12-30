@@ -277,8 +277,8 @@ def correlation_heatmap(data, cols=None, method="pearson", show_values=True,
     -------
     plotnine.ggplot
         Zero-variance columns are dropped with a warning, and any correlation
-        that remains undefined is labelled ``n/a`` rather than left blank. So are
-        the Pearson correlations of a column with an infinite value.
+        that remains undefined is labelled ``n/a`` rather than left blank. So is
+        any Pearson correlation computed from a record with an infinite value.
 
     Examples
     --------
@@ -325,15 +325,19 @@ def correlation_heatmap(data, cols=None, method="pearson", show_values=True,
     # pandas leaves a record with an infinite value out without a word. R's
     # cor() gives no Pearson correlation for two columns that share such a
     # record, and the rank methods place the value above or below the others,
-    # as rank() does.
+    # as rank() does. A column that holds one infinite value throughout has no
+    # rank correlation, although pandas gives it a Kendall's tau of 1 with itself.
     values = num.to_numpy(dtype=float, na_value=np.nan)
     infinite = np.isinf(values)
     if infinite.any() and method != "pearson":
         num = pd.DataFrame(values, columns=num.columns).rank()
     corr = num.corr(method=method)
-    if infinite.any() and method == "pearson":
-        shared = infinite.T.astype(int) @ (~np.isnan(values)).astype(int) > 0
-        corr = corr.mask(shared | shared.T)
+    if infinite.any():
+        if method == "pearson":
+            undefined = infinite.T.astype(int) @ (~np.isnan(values)).astype(int) > 0
+        else:
+            undefined = np.diag(num.nunique().to_numpy() == 1)
+        corr = corr.mask(undefined | undefined.T)
     order = list(corr.columns)
     # Built cell by cell, whatever the columns and their axis are called.
     long = pd.DataFrame({"var1": order * len(order),

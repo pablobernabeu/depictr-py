@@ -23,10 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `correlation_heatmap()` drops a column that is constant up to rounding error,
   which could show a correlation of -1.07, and takes the result of
   `reset_index()` or `pivot()`.
-- `correlation_heatmap()` labels the Pearson correlations of a column with an
-  infinite value `n/a`, and Spearman's and Kendall's rank such a value above or
-  below the others, as the R function does. The record was left out without a
-  warning.
+- `correlation_heatmap()` labels a Pearson correlation computed from a record
+  with an infinite value `n/a`, and Spearman's and Kendall's rank such a value
+  above or below the others, as the R function does. The record was left out
+  without a warning.
 - `explore_pairs()` draws columns whose names are integers, as in a data frame
   made from an array. Each panel showed a single dot.
 - `explore_categorical()`, `explore_bivariate()` and `group_comparison_plot()`
