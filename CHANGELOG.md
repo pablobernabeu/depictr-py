@@ -65,7 +65,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `frequentist_bayesian_plot()` matches the `b_` names of brms. When the draws
   hold both `b_Intercept` and `Intercept`, as a full export of a brms fit does,
   it drops the centred `Intercept` with a warning, where it drew that one beside
-  the frequentist intercept. It refuses any other two terms that take one label.
+  the frequentist intercept. It treats the thresholds of an ordinal fit, such as
+  `Intercept[1]` and `b_Intercept[1]`, in the same way, and refuses any other two
+  terms that take one label.
 - `pr_curve_plot()` joins the points of the curve in the order of the
   thresholds. Every vertical drop was drawn upside down, so the line sloped
   between the wrong points. The average precision was right.

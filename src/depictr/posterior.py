@@ -19,6 +19,7 @@ grammar of graphics. IEEE Transactions on Visualization and Computer Graphics,
 
 from __future__ import annotations
 
+import re
 import warnings
 
 import numpy as np
@@ -81,6 +82,11 @@ def _parameters(frame: pd.DataFrame) -> pd.DataFrame:
     if out.shape[1] == 0:
         raise ValueError("`draws` holds no parameters.")
     return out
+
+
+def _and_list(names) -> str:
+    """Join names as 'a, b and c'."""
+    return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
 
 
 def _summarise_draws(draws, labels=None) -> pd.DataFrame:
@@ -196,9 +202,10 @@ def frequentist_bayesian_plot(frequentist, bayesian, title=None):
     prefix of brms is no obstacle, and drawn under the frequentist name. When
     the draws hold both ``b_Intercept`` and ``Intercept``, as a full export of a
     brms fit does, the latter, which belongs to the centred predictors, is
-    dropped with a warning, as in the R package. Any other two terms of one
-    source that take the same label, such as ``b_rainfall`` and ``rainfall``,
-    raise ``ValueError``.
+    dropped with a warning, as in the R package. So is each centred threshold of
+    an ordinal fit, such as ``Intercept[1]`` beside ``b_Intercept[1]``. Any
+    other two terms of one source that take the same label, such as
+    ``b_rainfall`` and ``rainfall``, raise ``ValueError``.
 
     The frequentist confidence level is whatever
     [`depictr.models.tidy_estimates`][] reads from the model (95% for a fitted
@@ -241,13 +248,18 @@ def frequentist_bayesian_plot(frequentist, bayesian, title=None):
     freq = freq.assign(inner_low=np.nan, inner_high=np.nan,
                        source="Frequentist")
     draws = _draws_to_frame(bayesian)
-    if {"b_Intercept", "Intercept"} <= set(draws.columns):
-        # brms samples the intercept at the mean of the predictors, and derives
-        # b_Intercept, the counterpart of the frequentist one, from it.
-        warnings.warn("Dropped Intercept, which brms records for the centred "
-                      "predictors, and kept b_Intercept.", UserWarning,
+    # brms samples the intercept at the mean of the predictors, and derives
+    # b_Intercept, the counterpart of the frequentist one, from it. An ordinal
+    # fit has such a pair for each threshold, as Intercept[1] and b_Intercept[1].
+    names = set(draws.columns)
+    centred = [c for c in draws.columns if isinstance(c, str)
+               and re.fullmatch(r"Intercept(\[.*\])?", c) and f"b_{c}" in names]
+    if centred:
+        warnings.warn(f"Dropped {_and_list(centred)}, which brms records for the "
+                      "centred predictors, and kept "
+                      f"{_and_list([f'b_{c}' for c in centred])}.", UserWarning,
                       stacklevel=2)
-        draws = draws.drop(columns="Intercept")
+        draws = draws.drop(columns=centred)
     bayes = _summarise_draws(draws).assign(source="Bayesian")
 
     # The posterior's terms take the names of the frequentist ones they match.

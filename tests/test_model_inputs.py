@@ -1,6 +1,7 @@
 """Predictor types, column names and model classes that the model plots have to
 read as the fit did."""
 
+import re
 import warnings
 
 import matplotlib.pyplot as plt
@@ -233,6 +234,23 @@ def test_the_centred_intercept_of_brms_gives_way_to_the_other():
         warnings.simplefilter("error")
         p = dp.frequentist_bayesian_plot(model, draws[["Intercept", "sigma"]])
     assert set(p.data["term"]) == {"Intercept"}
+
+
+def test_the_centred_thresholds_of_brms_give_way_to_the_others():
+    # An ordinal fit has the pair once for each threshold.
+    table = pd.DataFrame({"term": ["x", "Intercept[1]"], "estimate": [0.0, 0],
+                          "conf_low": [-1.0, -1], "conf_high": [1.0, 1]})
+    draws = pd.DataFrame({"b_Intercept[1]": [1.0, 2, 3], "b_Intercept[2]": [2.0, 3, 4],
+                          "b_Intercept[3]": [3.0, 4, 5], "b_x": [1.0, 2, 3],
+                          "Intercept[1]": [7.0, 8, 9], "Intercept[2]": [8.0, 9, 10],
+                          "Intercept[3]": [9.0, 10, 11]})
+    with pytest.warns(UserWarning, match=re.escape(
+            "Dropped Intercept[1], Intercept[2] and Intercept[3], which brms records for "
+            "the centred predictors, and kept b_Intercept[1], b_Intercept[2] and "
+            "b_Intercept[3].")):
+        p = dp.frequentist_bayesian_plot(table, draws)
+    medians = p.data[p.data["source"] == "Bayesian"].set_index("term")["median"]
+    assert medians.to_dict() == {"x": 2.0, "Intercept[1]": 2.0}
 
 
 def test_a_term_given_twice_in_one_table_is_refused():
