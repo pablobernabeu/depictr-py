@@ -194,10 +194,29 @@ def test_brms_names_meet_the_frequentist_terms():
 def test_a_draws_column_sharing_a_label_is_told_what_can_be_done():
     # frequentist_bayesian_plot() has no `labels` argument to advise.
     model = smf.ols("fertiliser ~ rainfall", CY).fit()
-    draws = {"b_Intercept": [1.0, 2, 3], "Intercept": [1.0, 2, 3], "b_rainfall": [1.0, 2, 3]}
-    with pytest.raises(ValueError, match="share the label 'Intercept'; leave one out or "
+    draws = {"b_Intercept": [1.0, 2, 3], "rainfall": [1.0, 2, 3], "b_rainfall": [1.0, 2, 3]}
+    with pytest.raises(ValueError, match="share the label 'rainfall'; leave one out or "
                                          "give it another name"):
         dp.frequentist_bayesian_plot(model, draws)
+
+
+def test_the_centred_intercept_of_brms_gives_way_to_the_other():
+    # The draws of a brms fit hold Intercept, the intercept of the centred
+    # predictors, beside b_Intercept.
+    model = smf.ols("fertiliser ~ rainfall", CY).fit()
+    draws = pd.DataFrame({"b_Intercept": [1.0, 2, 3], "b_rainfall": [1.0, 2, 3],
+                          "sigma": [1.0, 2, 3], "Intercept": [7.0, 8, 9]})
+    kept = dp.frequentist_bayesian_plot(model, draws.drop(columns="Intercept"))
+    for given in (draws, dict(draws)):
+        with pytest.warns(UserWarning, match="Dropped Intercept, .*kept b_Intercept"):
+            p = dp.frequentist_bayesian_plot(model, given)
+        pd.testing.assert_frame_equal(p.data, kept.data)
+    assert "Intercept" in draws
+    # An intercept of another source stands alone and is kept.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        p = dp.frequentist_bayesian_plot(model, draws[["Intercept", "sigma"]])
+    assert set(p.data["term"]) == {"Intercept"}
 
 
 def test_a_term_given_twice_in_one_table_is_refused():

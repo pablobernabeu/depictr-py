@@ -193,8 +193,14 @@ def frequentist_bayesian_plot(frequentist, bayesian, title=None):
 
     Only terms present in both sources are drawn. They are matched by the label
     that [`compare_models`][depictr.compare_models] gives them, so the ``b_``
-    prefix of brms is no obstacle, and drawn under the frequentist name. The
-    frequentist confidence level is whatever
+    prefix of brms is no obstacle, and drawn under the frequentist name. When
+    the draws hold both ``b_Intercept`` and ``Intercept``, as a full export of a
+    brms fit does, the latter, which belongs to the centred predictors, is
+    dropped with a warning, as in the R package. Any other two terms of one
+    source that take the same label, such as ``b_rainfall`` and ``rainfall``,
+    raise ``ValueError``.
+
+    The frequentist confidence level is whatever
     [`depictr.models.tidy_estimates`][] reads from the model (95% for a fitted
     statsmodels result), matching the Bayesian outer band.
 
@@ -234,7 +240,15 @@ def frequentist_bayesian_plot(frequentist, bayesian, title=None):
     # The frequentist CI has no inner band; leave it absent for that source.
     freq = freq.assign(inner_low=np.nan, inner_high=np.nan,
                        source="Frequentist")
-    bayes = _summarise_draws(bayesian).assign(source="Bayesian")
+    draws = _draws_to_frame(bayesian)
+    if {"b_Intercept", "Intercept"} <= set(draws.columns):
+        # brms samples the intercept at the mean of the predictors, and derives
+        # b_Intercept, the counterpart of the frequentist one, from it.
+        warnings.warn("Dropped Intercept, which brms records for the centred "
+                      "predictors, and kept b_Intercept.", UserWarning,
+                      stacklevel=2)
+        draws = draws.drop(columns="Intercept")
+    bayes = _summarise_draws(draws).assign(source="Bayesian")
 
     # The posterior's terms take the names of the frequentist ones they match.
     auto = ({} if isinstance(frequentist, pd.DataFrame)
