@@ -85,6 +85,11 @@ def tidy_estimates(model, conf_level: float = 0.95,
     residual scale. The intervals kept are Wald intervals on the normal
     distribution.
 
+    The other rows that are no coefficients are left out too: the thresholds of
+    an ``OrderedModel``, the precision of a ``BetaModel`` and the dispersion of
+    a negative binomial or generalised Poisson model. The R package leaves out
+    the thresholds and the precision with a message.
+
     A model fitted from arrays has unnamed estimates, so its terms are named
     from the model's ``exog_names`` (``const``, ``x1``, ...), as statsmodels'
     own summary names them. Terms read from a model are always strings, as in
