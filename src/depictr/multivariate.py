@@ -120,7 +120,8 @@ def pca_plot(data, cols=None, group=None, title=None):
     first, so the components are those of their correlation matrix, and rows
     with a missing value in any of them are dropped. A column that does not
     vary is kept, with an arrow of no length and no share of the variance, where
-    the R function drops it with a message.
+    the R function drops it with a message and stops when fewer than two are
+    left.
 
     Parameters
     ----------
@@ -255,7 +256,8 @@ def scree_plot(data, cols=None, title=None):
     missing value in any of them are dropped, as in
     [`pca_plot`][depictr.pca_plot]. A column that does not vary is kept and adds
     a component that explains no variance, where the R function drops it with a
-    message. An infinite value raises ``ValueError``.
+    message and stops when fewer than two are left. An infinite value raises
+    ``ValueError``.
 
     Parameters
     ----------

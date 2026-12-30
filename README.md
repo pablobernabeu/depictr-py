@@ -302,8 +302,10 @@ where the R functions drop such cases with a message.
 
 Among the multivariate plots, `pca_plot` and `scree_plot` keep a column that
 does not vary, as an arrow of no length and a component of no variance, where
-the R functions drop it with a message. `cluster_plot` draws neither the convex
-hulls nor the centroid labels that the R function adds by default.
+the R functions drop it with a message. Given a single column that varies, these
+two and `cluster_plot` still draw a figure, where the R functions stop.
+`cluster_plot` draws neither the convex hulls nor the centroid labels that the R
+function adds by default.
 `dendrogram_plot` merges clusters by Ward's method by default and labels no
 leaves, where the R function uses complete linkage and labels the leaves of any
 tree with 40 or fewer.

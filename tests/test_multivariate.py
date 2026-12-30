@@ -466,6 +466,15 @@ def test_a_column_constant_up_to_rounding_leaves_the_plots_unchanged():
                                   dendrogram_plot(noisy).data)
 
 
+def test_a_single_column_that_varies_still_gives_a_figure():
+    # The README and the help pages state that the R functions stop here.
+    pytest.importorskip("sklearn", reason="PCA delegates to scikit-learn")
+    frame = WB[NUM[:1]].dropna().assign(k=0.3)
+    np.testing.assert_allclose(scree_plot(frame).data["variance"], [1, 0], atol=1e-12)
+    np.testing.assert_allclose(pca_plot(frame).data["PC2"], 0, atol=1e-12)
+    assert _builds(cluster_plot(frame, k=2))
+
+
 @pytest.mark.parametrize(
     "plot", [pca_plot, scree_plot, cluster_plot, dendrogram_plot, silhouette_plot])
 def test_an_infinite_value_is_refused_by_column(plot):
