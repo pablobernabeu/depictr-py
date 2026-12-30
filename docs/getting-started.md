@@ -190,7 +190,7 @@ plotnine.options.base_family = "Arial"
 
 A plot made before the option is set keeps its font.
 
-## Where next
+## Further guides
 
 The [gallery](gallery/exploring-data.md) renders a worked example from every
 family, and the [API reference](api.md) documents each

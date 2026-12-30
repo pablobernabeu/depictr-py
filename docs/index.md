@@ -46,7 +46,7 @@ print(show(p))
 That figure, like every figure on the site, was drawn from the code above it
 when the page was built.
 
-## Where to look next
+## Further guides
 
 ```python exec="1" html="1" session="home"
 wb = dp.wellbeing_survey()

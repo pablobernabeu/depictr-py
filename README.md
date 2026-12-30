@@ -39,7 +39,7 @@ guide shows and the short tour below leaves out. The
 [example gallery](https://pablobernabeu.github.io/depictr-py/gallery/exploring-data/)
 has more figures.
 
-## What it is for
+## Purpose
 
 Python already has a good plot for almost any statistical task, but those plots
 come from different packages with different defaults. A single figure set for a

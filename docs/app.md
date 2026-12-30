@@ -5,7 +5,7 @@ writing code. It loads one of the bundled datasets or a CSV you upload, draws
 the chosen plot and shows the exact Python call that produced it. A
 colour-vision selector shows the figure under a simulated deficiency.
 
-## What it puts on screen
+## Screen layout
 
 The sidebar holds the data, the 'Simulate vision' selector, a 'Legend inside
 plot' checkbox and the palette's worst-case colour distance. The checkbox draws

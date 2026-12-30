@@ -118,7 +118,7 @@ The R twin's `simulate_figure()` applies the same matrices to the figure's
 vector elements and returns a gtable. A solid region comes out in the same
 colour in both, to within the rounding of an eight-bit channel.
 
-## Where the guarantee stops
+## Limits of the guarantee
 
 The guarantee covers eight colours. When more are requested, `depictr_palette`
 interpolates between its eight colours, and the interpolated colours lie close
@@ -234,7 +234,7 @@ print(table(heatmap[heatmap["check"].isin(
     ["colour_separability", "text_size", "annotation_text_size"])]))
 ```
 
-## Where the guarantee stops a second time: greyscale
+## Limits in greyscale
 
 The eight-colour palette passes every colour-vision check and fails the
 greyscale check. Its orange and its sky blue differ by 0.79 in CIE lightness,
